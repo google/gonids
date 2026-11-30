@@ -519,6 +519,35 @@ func parseIPRep(s string) (*IPRep, error) {
 	return ir, nil
 }
 
+// filestoreDirections and filestoreScopes are the optional arguments of the
+// filestore keyword, in the order Suricata reads them.
+var (
+	filestoreDirections = []string{"request", "to_server", "response", "to_client", "both"}
+	filestoreScopes     = []string{"file", "tx", "ssn", "flow"}
+)
+
+// parseFilestore validates the optional <direction>,<scope> arguments of a
+// filestore option and returns them in rule form. They decide which files
+// Suricata writes to disk, so dropping them changes what the rule stores.
+func parseFilestore(s string) (string, error) {
+	parts := strings.Split(s, ",")
+	if len(parts) > 2 {
+		return "", fmt.Errorf("wrong number of parts for filestore: %s", s)
+	}
+	dir := strings.ToLower(strings.TrimSpace(parts[0]))
+	if !inSlice(dir, filestoreDirections) {
+		return "", fmt.Errorf("invalid direction for filestore: %s", dir)
+	}
+	if len(parts) == 1 {
+		return dir, nil
+	}
+	scope := strings.ToLower(strings.TrimSpace(parts[1]))
+	if !inSlice(scope, filestoreScopes) {
+		return "", fmt.Errorf("invalid scope for filestore: %s", scope)
+	}
+	return dir + "," + scope, nil
+}
+
 // parseDataset parses a dataset option.
 func parseDataset(s string) (*Dataset, error) {
 	parts := strings.Split(s, ",")
@@ -1278,9 +1307,20 @@ func (r *Rule) option(key item, l *lexer, st *parseState) error {
 			return fmt.Errorf("error parsing requires: %v", err)
 		}
 		r.Requires = req
-	case inSlice(key.value, []string{"sameip", "tls.store", "ftpbounce", "noalert", "alert", "bypass", "filestore",
+	case inSlice(key.value, []string{"sameip", "tls.store", "ftpbounce", "noalert", "alert", "bypass",
 		"tls_cert_expired", "tls_cert_valid", "tls.cert_expired", "tls.cert_valid", "prefilter"}):
 		r.Statements = append(r.Statements, key.value)
+	case key.value == "filestore":
+		stmt := key.value
+		nextItem := l.nextItem()
+		if nextItem.typ == itemOptionValue {
+			args, err := parseFilestore(nextItem.value)
+			if err != nil {
+				return err
+			}
+			stmt += ":" + args
+		}
+		r.Statements = append(r.Statements, stmt)
 	case inSlice(key.value, tlsTags):
 		t := &TLSTag{
 			Key: key.value,

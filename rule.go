@@ -53,6 +53,7 @@ type Rule struct {
 	// Contents are all the decoded content matches.
 	Tags map[string]string
 	// Statements is a slice of string. These items are similar to Tags, but have no value. (e.g. 'sameip;')
+	// The exception is filestore, which keeps its optional '<direction>,<scope>' arguments.
 	Statements []string
 	// TLSTags is a slice of TLS related matches.
 	TLSTags []*TLSTag

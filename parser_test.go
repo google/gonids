@@ -5317,6 +5317,74 @@ func TestParseBypassAndAlertStatements(t *testing.T) {
 	}
 }
 
+func TestParseFilestore(t *testing.T) {
+	for _, tt := range []struct {
+		name     string
+		rule     string
+		wantStmt string
+		// wantStr is the expected Rule.String() output when it differs from rule.
+		wantStr string
+		wantErr bool
+	}{
+		{
+			name:     "bare",
+			rule:     `alert http any any -> any any (msg:"store the matching file"; filemagic:"PE32 executable"; filestore; sid:1; rev:1;)`,
+			wantStmt: "filestore",
+		},
+		{
+			name:     "direction only",
+			rule:     `alert http any any -> any any (msg:"store request files"; filestore:request; sid:2; rev:1;)`,
+			wantStmt: "filestore:request",
+		},
+		{
+			name:     "direction and scope",
+			rule:     `alert http any any -> any any (msg:"store every file in the session"; filestore:both,ssn; sid:3; rev:1;)`,
+			wantStmt: "filestore:both,ssn",
+		},
+		{
+			name:     "spaced arguments",
+			rule:     `alert smtp any any -> any any (msg:"store the transaction files"; filestore:to_client, tx; sid:4; rev:1;)`,
+			wantStmt: "filestore:to_client,tx",
+			wantStr:  `alert smtp any any -> any any (msg:"store the transaction files"; filestore:to_client,tx; sid:4; rev:1;)`,
+		},
+		{
+			name:    "invalid direction",
+			rule:    `alert http any any -> any any (msg:"bad direction"; filestore:sideways; sid:5; rev:1;)`,
+			wantErr: true,
+		},
+		{
+			name:    "invalid scope",
+			rule:    `alert http any any -> any any (msg:"bad scope"; filestore:both,everything; sid:6; rev:1;)`,
+			wantErr: true,
+		},
+		{
+			name:    "too many arguments",
+			rule:    `alert http any any -> any any (msg:"too many"; filestore:both,ssn,tx; sid:7; rev:1;)`,
+			wantErr: true,
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := ParseRule(tt.rule)
+			if (err != nil) != tt.wantErr {
+				t.Fatalf("ParseRule(%q) error = %v, wantErr %v", tt.rule, err, tt.wantErr)
+			}
+			if tt.wantErr {
+				return
+			}
+			if len(got.Statements) != 1 || got.Statements[0] != tt.wantStmt {
+				t.Errorf("got.Statements = %v; want [%q]", got.Statements, tt.wantStmt)
+			}
+			want := tt.wantStr
+			if want == "" {
+				want = tt.rule
+			}
+			if gotStr := got.String(); gotStr != want {
+				t.Errorf("got.String() = %q; want %q", gotStr, want)
+			}
+		})
+	}
+}
+
 func TestParseAbsent(t *testing.T) {
 	for _, tt := range []struct {
 		name       string

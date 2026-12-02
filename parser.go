@@ -151,7 +151,7 @@ func parseContent(content string) ([]byte, error) {
 			// A hex block only starts at an unescaped pipe; anything that
 			// doesn't match hexRE here is a literal pipe.
 			if loc := hexRE.FindStringIndex(content[i:]); loc != nil {
-				r, err := hex.DecodeString(hexSepReplacer.Replace(strings.Trim(content[i:i+loc[1]], "|")))
+				r, err := hex.DecodeString(hexSepReplacer.Replace(content[i+1 : i+loc[1]-1]))
 				if err != nil {
 					return nil, fmt.Errorf("invalid hex content %q: %v", content[i:i+loc[1]], err)
 				}

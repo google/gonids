@@ -5839,6 +5839,33 @@ func TestMsgEscapeRoundTrip(t *testing.T) {
 			}
 			if diff := pretty.Compare(got, in); diff != "" {
 				t.Errorf("round-trip diff (-got +want):\n%s", diff)
+func TestParseEntropyMultiBuffer(t *testing.T) {
+	for _, tt := range []struct {
+		name string
+		rule string
+	}{
+		{
+			name: "entropy_in_reselected_file_data",
+			rule: `alert http any any -> any any (msg:"entropy multi-buffer"; file_data; content:"a"; file_data; entropy:value > 5; sid:1; rev:1;)`,
+		},
+		{
+			name: "entropy_followed_by_content_in_reselected_dns_query",
+			rule: `alert dns any any -> any any (msg:"entropy multi-buffer"; dns.query; content:"a"; dns.query; entropy:value > 5; content:"b"; sid:2; rev:1;)`,
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := ParseRule(tt.rule)
+			if err != nil {
+				t.Fatalf("ParseRule(%q) unexpected error: %v", tt.rule, err)
+			}
+			if len(got.Entropies()) != 1 {
+				t.Fatalf("len(got.Entropies()) = %d; want 1", len(got.Entropies()))
+			}
+			if got.Entropies()[0].DataInstance != 1 {
+				t.Errorf("got.Entropies()[0].DataInstance = %d; want 1", got.Entropies()[0].DataInstance)
+			}
+			if gotStr := got.String(); gotStr != tt.rule {
+				t.Errorf("got.String() = %q; want %q", gotStr, tt.rule)
 			}
 		})
 	}

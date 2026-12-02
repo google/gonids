@@ -515,6 +515,11 @@ func TestSnortHTTPHeaderFixString(t *testing.T) {
 			input: `alert http $EXTERNAL_NET any -> $HOME_NET any (msg:"a"; file_data; content:"x"; content:"evil|0d 0a 0d 0a|"; http_header; sid:1; rev:1;)`,
 			want:  `alert http $EXTERNAL_NET any -> $HOME_NET any (msg:"a"; file_data; content:"x"; content:"evil|0D 0A|"; http_header; isdataat:!1,relative; metadata:gonids snort_http_header; sid:1; rev:1;)`,
 		},
+		{
+			name:  "reselected multi-buffer",
+			input: `alert http $EXTERNAL_NET any -> $HOME_NET any (msg:"a"; file_data; content:"x"; file_data; content:"evil|0d 0a 0d 0a|"; http_header; sid:1; rev:1;)`,
+			want:  `alert http $EXTERNAL_NET any -> $HOME_NET any (msg:"a"; file_data; content:"x"; file_data; content:"evil|0D 0A|"; http_header; isdataat:!1,relative; metadata:gonids snort_http_header; sid:1; rev:1;)`,
+		},
 	} {
 		r, err := ParseRule(tt.input)
 		if err != nil {

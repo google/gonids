@@ -2412,6 +2412,27 @@ func TestMatchersString(t *testing.T) {
 			want: `http.request_header; header_lowercase; content:"x-config|3A| END"; bsize:13; http.request_header; header_lowercase; content:"x-id|3A| ";`,
 		},
 		{
+			name: "entropy_in_reselected_multi_buffer",
+			input: Matchers{
+				&Content{
+					DataPosition: fileData,
+					Pattern:      []byte("a"),
+				},
+				&Entropy{
+					DataPosition: fileData,
+					DataInstance: 1,
+					Operator:     ">",
+					Value:        5,
+				},
+				&Content{
+					DataPosition: fileData,
+					DataInstance: 1,
+					Pattern:      []byte("b"),
+				},
+			},
+			want: `file_data; content:"a"; file_data; entropy:value > 5; content:"b";`,
+		},
+		{
 			name: "directional_sticky_buffers_switching_direction",
 			input: Matchers{
 				&Content{

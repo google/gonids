@@ -1674,6 +1674,7 @@ func (r *Rule) option(key item, l *lexer, st *parseState) error {
 		e.DataPosition = st.dataPosition
 		e.FrameName = st.frameName
 		e.DataDirection = st.dataDirection
+		e.DataInstance = st.dataInstance
 		e.Transforms = st.cloneTransforms()
 		r.Matchers = append(r.Matchers, e)
 	case key.value == "absent":

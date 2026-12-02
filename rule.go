@@ -1014,6 +1014,7 @@ type Entropy struct {
 	DataPosition  DataPos
 	FrameName     string
 	DataDirection string
+	DataInstance  int
 	Transforms    Transforms
 	// Bytes is the number of bytes to inspect. 0 inspects the rest of the buffer.
 	Bytes int
@@ -1309,7 +1310,7 @@ func (e Entropy) String() string {
 }
 
 func (e Entropy) stickyPos() stickyPos {
-	return stickyPos{pos: e.DataPosition, frameName: e.FrameName, direction: e.DataDirection}
+	return stickyPos{pos: e.DataPosition, frameName: e.FrameName, direction: e.DataDirection, instance: e.DataInstance}
 }
 
 func (e Entropy) transforms() Transforms {

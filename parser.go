@@ -949,15 +949,15 @@ func unquote(s string) string {
 	return strings.ReplaceAll(s, `\"`, `"`)
 }
 
-// unescapeMsg resolves the escaped quotes and semicolons of a msg value, like
-// Suricata does, so Description holds the message text itself.
+// unescapeMsg resolves the escaped backslashes, quotes, and semicolons of a
+// msg value, like Suricata does, so Description holds the message text itself.
 func unescapeMsg(s string) string {
 	if strings.IndexByte(s, '\\') < 0 {
 		return s
 	}
 	var b strings.Builder
 	for i := 0; i < len(s); i++ {
-		if s[i] == '\\' && i+1 < len(s) && (s[i+1] == '"' || s[i+1] == ';') {
+		if s[i] == '\\' && i+1 < len(s) && (s[i+1] == '\\' || s[i+1] == '"' || s[i+1] == ';') {
 			i++
 		}
 		b.WriteByte(s[i])
@@ -965,10 +965,10 @@ func unescapeMsg(s string) string {
 	return b.String()
 }
 
-// escapeMsg escapes the quotes and semicolons of a Description so they cannot
-// end the msg string or the option when the rule is parsed again.
+// escapeMsg escapes the backslashes, quotes, and semicolons of a Description
+// so they cannot end the msg string or the option when the rule is parsed again.
 func escapeMsg(s string) string {
-	return strings.NewReplacer(`"`, `\"`, `;`, `\;`).Replace(s)
+	return strings.NewReplacer(`\`, `\\`, `"`, `\"`, `;`, `\;`).Replace(s)
 }
 
 func inSlice(str string, strings []string) bool {

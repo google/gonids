@@ -5839,6 +5839,11 @@ func TestMsgEscapeRoundTrip(t *testing.T) {
 			}
 			if diff := pretty.Compare(got, in); diff != "" {
 				t.Errorf("round-trip diff (-got +want):\n%s", diff)
+			}
+		})
+	}
+}
+
 func TestParseEntropyMultiBuffer(t *testing.T) {
 	for _, tt := range []struct {
 		name string

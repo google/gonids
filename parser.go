@@ -1580,6 +1580,7 @@ func (r *Rule) option(key item, l *lexer, st *parseState) error {
 		b.FrameName = st.frameName
 		b.DataDirection = st.dataDirection
 		b.DataInstance = st.dataInstance
+		b.Transforms = st.cloneTransforms()
 
 		r.Matchers = append(r.Matchers, b)
 	case inSlice(key.value, allLenMatchTypeNames()):
@@ -1596,6 +1597,7 @@ func (r *Rule) option(key item, l *lexer, st *parseState) error {
 		m.FrameName = st.frameName
 		m.DataDirection = st.dataDirection
 		m.DataInstance = st.dataInstance
+		m.Transforms = st.cloneTransforms()
 		r.Matchers = append(r.Matchers, m)
 	case key.value == "flowbits":
 		nextItem := l.nextItem()

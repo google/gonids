@@ -856,6 +856,7 @@ type ByteMatch struct {
 	FrameName     string
 	DataDirection string
 	DataInstance  int
+	Transforms    Transforms
 	// Kind is a specific operation type we're taking.
 	Kind byteMatchType
 	// Negate indicates negation of a value, currently only used for isdataat.
@@ -951,6 +952,7 @@ type LenMatch struct {
 	FrameName     string
 	DataDirection string
 	DataInstance  int
+	Transforms    Transforms
 	Kind          lenMatchType
 	Min           int
 	Max           int
@@ -1497,7 +1499,7 @@ func (b ByteMatch) stickyPos() stickyPos {
 }
 
 func (b ByteMatch) transforms() Transforms {
-	return nil
+	return b.Transforms
 }
 
 // String returns a string for an length match.
@@ -1524,7 +1526,7 @@ func (i LenMatch) stickyPos() stickyPos {
 }
 
 func (i LenMatch) transforms() Transforms {
-	return nil
+	return i.Transforms
 }
 
 // String returns a string for all of the metadata values.
@@ -1777,12 +1779,12 @@ func (ms Matchers) String() string {
 	for _, m := range ms {
 		sp := m.stickyPos()
 		ts := m.transforms()
-		// Byte and length matchers don't record transforms, they inspect whatever
+		// Byte and length matchers built without transforms inspect whatever
 		// chain is active on the buffer, so only a buffer change affects them.
 		_, byteMatch := m.(*ByteMatch)
 		_, lenMatch := m.(*LenMatch)
 		switch {
-		case sp == curPos && (byteMatch || lenMatch):
+		case sp == curPos && (byteMatch || lenMatch) && len(ts) == 0:
 		case sp == curPos && ts.hasPrefix(curTs):
 			// Transforms accumulate on the active buffer, so a chain that extends
 			// the current one only needs the newly added transforms.

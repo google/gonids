@@ -77,16 +77,21 @@ func (r *Rule) OptimizeHTTP() bool {
 	// Switch protocol to HTTP.
 	r.Protocol = "http"
 
-	// Make detection port independent.
-	for i, p := range r.Source.Ports {
-		if p == "$HTTP_PORTS" {
-			r.Source.Ports[i] = "any"
+	// Make detection port independent. A negated $HTTP_PORTS looks for HTTP on
+	// other ports and would become !any, so leave it alone.
+	if !r.Source.NegatePorts {
+		for i, p := range r.Source.Ports {
+			if p == "$HTTP_PORTS" {
+				r.Source.Ports[i] = "any"
+			}
 		}
 	}
 
-	for i, p := range r.Destination.Ports {
-		if p == "$HTTP_PORTS" {
-			r.Destination.Ports[i] = "any"
+	if !r.Destination.NegatePorts {
+		for i, p := range r.Destination.Ports {
+			if p == "$HTTP_PORTS" {
+				r.Destination.Ports[i] = "any"
+			}
 		}
 	}
 

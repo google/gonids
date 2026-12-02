@@ -714,3 +714,47 @@ func TestUpgradeToSuri5(t *testing.T) {
 		}
 	}
 }
+
+// OptimizeHTTP must not turn a negated $HTTP_PORTS into !any: the rule looks
+// for HTTP on non-standard ports, and Suricata rejects or never matches !any.
+func TestOptimizeHTTPNegatedPorts(t *testing.T) {
+	for _, tt := range []struct {
+		name string
+		rule string
+		want string
+	}{
+		{
+			name: "negated destination ports",
+			rule: `alert tcp $HOME_NET any -> $EXTERNAL_NET !$HTTP_PORTS (msg:"http on odd port"; content:"GET"; http_method; sid:1; rev:1;)`,
+			want: `alert http $HOME_NET any -> $EXTERNAL_NET !$HTTP_PORTS (msg:"http on odd port"; content:"GET"; http_method; metadata:gonids http_optimize; sid:1; rev:1;)`,
+		},
+		{
+			name: "negated source ports",
+			rule: `alert tcp $EXTERNAL_NET !$HTTP_PORTS -> $HOME_NET any (msg:"http from odd port"; content:"200"; http_stat_code; sid:1; rev:1;)`,
+			want: `alert http $EXTERNAL_NET !$HTTP_PORTS -> $HOME_NET any (msg:"http from odd port"; content:"200"; http_stat_code; metadata:gonids http_optimize; sid:1; rev:1;)`,
+		},
+		{
+			name: "negated port list",
+			rule: `alert tcp $HOME_NET any -> $EXTERNAL_NET ![$HTTP_PORTS,8080] (msg:"http on odd port"; content:"GET"; http_method; sid:1; rev:1;)`,
+			want: `alert http $HOME_NET any -> $EXTERNAL_NET ![$HTTP_PORTS,8080] (msg:"http on odd port"; content:"GET"; http_method; metadata:gonids http_optimize; sid:1; rev:1;)`,
+		},
+		{
+			name: "plain ports still made port independent",
+			rule: `alert tcp $HOME_NET any -> $EXTERNAL_NET $HTTP_PORTS (msg:"http"; content:"GET"; http_method; sid:1; rev:1;)`,
+			want: `alert http $HOME_NET any -> $EXTERNAL_NET any (msg:"http"; content:"GET"; http_method; metadata:gonids http_optimize; sid:1; rev:1;)`,
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			r, err := ParseRule(tt.rule)
+			if err != nil {
+				t.Fatalf("%s: ParseRule: %v", tt.name, err)
+			}
+			if !r.OptimizeHTTP() {
+				t.Fatalf("%s: OptimizeHTTP() = false; expected true", tt.name)
+			}
+			if got := r.String(); got != tt.want {
+				t.Errorf("%s: got %v; expected %v", tt.name, got, tt.want)
+			}
+		})
+	}
+}

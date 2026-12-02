@@ -433,6 +433,8 @@ func lexOptionValueString(l *lexer) stateFn {
 			escaped = !escaped
 			if l.next() != ';' || !escaped {
 				l.backup()
+			} else {
+				escaped = false
 			}
 		case eof:
 			return l.unexpectedEOF()

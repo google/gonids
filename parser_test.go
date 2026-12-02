@@ -4339,7 +4339,7 @@ func TestParseRule(t *testing.T) {
 				},
 				SID:         27,
 				Revision:    1,
-				Description: `say "hi"; C\\dir`,
+				Description: `say "hi"; C\dir`,
 			},
 		},
 	} {
@@ -5782,6 +5782,63 @@ func TestParseEntropy(t *testing.T) {
 			}
 			if gotStr := got.String(); gotStr != tt.want {
 				t.Errorf("got.String() = %q; want %q", gotStr, tt.want)
+			}
+		})
+	}
+}
+
+func TestMsgEscapeRoundTrip(t *testing.T) {
+	for _, tt := range []struct {
+		name        string
+		description string
+		wantMsg     string
+	}{
+		{
+			name:        "backslash_before_semicolon",
+			description: `foo\; flowbits:noalert`,
+			wantMsg:     `msg:"foo\\\; flowbits:noalert";`,
+		},
+		{
+			name:        "trailing_backslash",
+			description: `C:\dir\`,
+			wantMsg:     `msg:"C:\\dir\\";`,
+		},
+		{
+			name:        "quotes_semicolon_and_backslash",
+			description: `say "hi"; C\dir`,
+			wantMsg:     `msg:"say \"hi\"\; C\\dir";`,
+		},
+		{
+			name:        "consecutive_semicolons",
+			description: `a;;b`,
+			wantMsg:     `msg:"a\;\;b";`,
+		},
+		{
+			name:        "backslash_before_quote",
+			description: `foo\"bar`,
+			wantMsg:     `msg:"foo\\\"bar";`,
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			in := &Rule{
+				Action:      "alert",
+				Protocol:    "tcp",
+				Source:      Network{Nets: []string{"any"}, Ports: []string{"any"}},
+				Destination: Network{Nets: []string{"any"}, Ports: []string{"any"}},
+				SID:         1,
+				Revision:    1,
+				Description: tt.description,
+			}
+			serialized := in.String()
+			if !strings.Contains(serialized, tt.wantMsg) {
+				t.Fatalf("Rule.String() = %q; want substring %q", serialized, tt.wantMsg)
+			}
+			got, err := ParseRule(serialized)
+			if err != nil {
+				t.Fatalf("ParseRule(%q) unexpected error: %v", serialized, err)
+			}
+			if diff := pretty.Compare(got, in); diff != "" {
+				t.Errorf("round-trip diff (-got +want):\n%s", diff)
 			}
 		})
 	}

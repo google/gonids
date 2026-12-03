@@ -701,6 +701,68 @@ func TestUpgradeToSuri5(t *testing.T) {
 
 			wantMod: true,
 		},
+		{
+			name: "old sticky buffer on other matchers",
+			input: &Rule{
+				Matchers: []orderedMatcher{
+					&Content{
+						DataPosition: fileData,
+						Pattern:      []byte("MZ"),
+					},
+					&ByteMatch{
+						DataPosition: fileData,
+						Kind:         bTest,
+						NumBytes:     "2",
+						Operator:     "=",
+						Value:        "17744",
+						Offset:       "58",
+						Options:      []string{"relative"},
+					},
+					&PCRE{
+						DataPosition: fileData,
+						Pattern:      []byte("^MZ"),
+					},
+					&LenMatch{
+						DataPosition: fileData,
+						Kind:         bSize,
+						Num:          1024,
+					},
+				},
+			},
+			output: &Rule{
+				Matchers: []orderedMatcher{
+					&Content{
+						DataPosition: fileData5,
+						Pattern:      []byte("MZ"),
+					},
+					&ByteMatch{
+						DataPosition: fileData5,
+						Kind:         bTest,
+						NumBytes:     "2",
+						Operator:     "=",
+						Value:        "17744",
+						Offset:       "58",
+						Options:      []string{"relative"},
+					},
+					&PCRE{
+						DataPosition: fileData5,
+						Pattern:      []byte("^MZ"),
+					},
+					&LenMatch{
+						DataPosition: fileData5,
+						Kind:         bSize,
+						Num:          1024,
+					},
+				},
+				Metas: Metadatas{
+					&Metadata{
+						Key:   "gonids",
+						Value: "upgrade_to_suri5"},
+				},
+			},
+
+			wantMod: true,
+		},
 	} {
 		gotMod := tt.input.UpgradeToSuri5()
 		// Expected modification.
@@ -711,6 +773,46 @@ func TestUpgradeToSuri5(t *testing.T) {
 		diff := pretty.Compare(tt.output, tt.input)
 		if tt.wantMod && diff != "" {
 			t.Fatalf("diff (-got +want):\n%s", diff)
+		}
+	}
+}
+
+func TestUpgradeToSuri5String(t *testing.T) {
+	for _, tt := range []struct {
+		name  string
+		input string
+		want  string
+	}{
+		{
+			name:  "byte_test on old sticky buffer",
+			input: `alert http $EXTERNAL_NET any -> $HOME_NET any (msg:"a"; flow:established,to_client; file_data; content:"MZ"; depth:2; byte_test:2,=,17744,58,relative; sid:1; rev:1;)`,
+			want:  `alert http $EXTERNAL_NET any -> $HOME_NET any (msg:"a"; flow:established,to_client; file.data; content:"MZ"; depth:2; byte_test:2,=,17744,58,relative; metadata:gonids upgrade_to_suri5; sid:1; rev:1;)`,
+		},
+		{
+			name:  "pcre on old sticky buffer",
+			input: `alert dns any any -> any any (msg:"b"; dns_query; content:"evil"; nocase; pcre:"/^evil\d+\.com$/"; sid:2; rev:1;)`,
+			want:  `alert dns any any -> any any (msg:"b"; dns.query; content:"evil"; nocase; pcre:"/^evil\d+\.com$/"; metadata:gonids upgrade_to_suri5; sid:2; rev:1;)`,
+		},
+		{
+			name:  "isdataat and bsize on old sticky buffer",
+			input: `alert http any any -> any any (msg:"c"; file_data; content:"MZ"; startswith; isdataat:!1024,relative; bsize:<1024; sid:3; rev:1;)`,
+			want:  `alert http any any -> any any (msg:"c"; file.data; content:"MZ"; startswith; isdataat:!1024,relative; bsize:<1024; metadata:gonids upgrade_to_suri5; sid:3; rev:1;)`,
+		},
+		{
+			name:  "content modifier leaves following matcher on pkt_data",
+			input: `alert tcp any any -> any any (msg:"d"; content:"/foo.php"; http_uri; pkt_data; byte_test:1,=,65,0; sid:4; rev:1;)`,
+			want:  `alert tcp any any -> any any (msg:"d"; http.uri; content:"/foo.php"; pkt_data; byte_test:1,=,65,0; metadata:gonids upgrade_to_suri5; sid:4; rev:1;)`,
+		},
+	} {
+		r, err := ParseRule(tt.input)
+		if err != nil {
+			t.Fatalf("%s: ParseRule: %v", tt.name, err)
+		}
+		if !r.UpgradeToSuri5() {
+			t.Fatalf("%s: UpgradeToSuri5 returned false", tt.name)
+		}
+		if got := r.String(); got != tt.want {
+			t.Fatalf("%s: got:\n%s\nwant:\n%s", tt.name, got, tt.want)
 		}
 	}
 }

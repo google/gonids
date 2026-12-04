@@ -4108,7 +4108,7 @@ func TestParseRule(t *testing.T) {
 					"filemagic": "PNG image",
 					"filemd5":   "chksum.list",
 				},
-				Statements: []string{"filestore"},
+				Filestore: &Filestore{},
 			},
 		},
 		{
@@ -5319,33 +5319,33 @@ func TestParseBypassAndAlertStatements(t *testing.T) {
 
 func TestParseFilestore(t *testing.T) {
 	for _, tt := range []struct {
-		name     string
-		rule     string
-		wantStmt string
+		name string
+		rule string
+		want *Filestore
 		// wantStr is the expected Rule.String() output when it differs from rule.
 		wantStr string
 		wantErr bool
 	}{
 		{
-			name:     "bare",
-			rule:     `alert http any any -> any any (msg:"store the matching file"; filemagic:"PE32 executable"; filestore; sid:1; rev:1;)`,
-			wantStmt: "filestore",
+			name: "bare",
+			rule: `alert http any any -> any any (msg:"store the matching file"; filemagic:"PE32 executable"; filestore; sid:1; rev:1;)`,
+			want: &Filestore{},
 		},
 		{
-			name:     "direction only",
-			rule:     `alert http any any -> any any (msg:"store request files"; filestore:request; sid:2; rev:1;)`,
-			wantStmt: "filestore:request",
+			name: "direction only",
+			rule: `alert http any any -> any any (msg:"store request files"; filestore:request; sid:2; rev:1;)`,
+			want: &Filestore{Direction: "request"},
 		},
 		{
-			name:     "direction and scope",
-			rule:     `alert http any any -> any any (msg:"store every file in the session"; filestore:both,ssn; sid:3; rev:1;)`,
-			wantStmt: "filestore:both,ssn",
+			name: "direction and scope",
+			rule: `alert http any any -> any any (msg:"store every file in the session"; filestore:both,ssn; sid:3; rev:1;)`,
+			want: &Filestore{Direction: "both", Scope: "ssn"},
 		},
 		{
-			name:     "spaced arguments",
-			rule:     `alert smtp any any -> any any (msg:"store the transaction files"; filestore:to_client, tx; sid:4; rev:1;)`,
-			wantStmt: "filestore:to_client,tx",
-			wantStr:  `alert smtp any any -> any any (msg:"store the transaction files"; filestore:to_client,tx; sid:4; rev:1;)`,
+			name:    "spaced arguments",
+			rule:    `alert smtp any any -> any any (msg:"store the transaction files"; filestore:to_client, tx; sid:4; rev:1;)`,
+			want:    &Filestore{Direction: "to_client", Scope: "tx"},
+			wantStr: `alert smtp any any -> any any (msg:"store the transaction files"; filestore:to_client,tx; sid:4; rev:1;)`,
 		},
 		{
 			name:    "invalid direction",
@@ -5371,8 +5371,11 @@ func TestParseFilestore(t *testing.T) {
 			if tt.wantErr {
 				return
 			}
-			if len(got.Statements) != 1 || got.Statements[0] != tt.wantStmt {
-				t.Errorf("got.Statements = %v; want [%q]", got.Statements, tt.wantStmt)
+			if !reflect.DeepEqual(got.Filestore, tt.want) {
+				t.Errorf("got.Filestore = %v; want %v", got.Filestore, tt.want)
+			}
+			if len(got.Statements) != 0 {
+				t.Errorf("got.Statements = %v; want no statements", got.Statements)
 			}
 			want := tt.wantStr
 			if want == "" {

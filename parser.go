@@ -526,26 +526,26 @@ var (
 	filestoreScopes     = []string{"file", "tx", "ssn", "flow"}
 )
 
-// parseFilestore validates the optional <direction>,<scope> arguments of a
-// filestore option and returns them in rule form. They decide which files
-// Suricata writes to disk, so dropping them changes what the rule stores.
-func parseFilestore(s string) (string, error) {
+// parseFilestore parses the optional <direction>,<scope> arguments of a
+// filestore option. They decide which files Suricata writes to disk, so
+// dropping them changes what the rule stores.
+func parseFilestore(s string) (*Filestore, error) {
 	parts := strings.Split(s, ",")
 	if len(parts) > 2 {
-		return "", fmt.Errorf("wrong number of parts for filestore: %s", s)
+		return nil, fmt.Errorf("wrong number of parts for filestore: %s", s)
 	}
-	dir := strings.ToLower(strings.TrimSpace(parts[0]))
-	if !inSlice(dir, filestoreDirections) {
-		return "", fmt.Errorf("invalid direction for filestore: %s", dir)
+	f := &Filestore{Direction: strings.ToLower(strings.TrimSpace(parts[0]))}
+	if !inSlice(f.Direction, filestoreDirections) {
+		return nil, fmt.Errorf("invalid direction for filestore: %s", f.Direction)
 	}
 	if len(parts) == 1 {
-		return dir, nil
+		return f, nil
 	}
-	scope := strings.ToLower(strings.TrimSpace(parts[1]))
-	if !inSlice(scope, filestoreScopes) {
-		return "", fmt.Errorf("invalid scope for filestore: %s", scope)
+	f.Scope = strings.ToLower(strings.TrimSpace(parts[1]))
+	if !inSlice(f.Scope, filestoreScopes) {
+		return nil, fmt.Errorf("invalid scope for filestore: %s", f.Scope)
 	}
-	return dir + "," + scope, nil
+	return f, nil
 }
 
 // parseDataset parses a dataset option.
@@ -1311,16 +1311,15 @@ func (r *Rule) option(key item, l *lexer, st *parseState) error {
 		"tls_cert_expired", "tls_cert_valid", "tls.cert_expired", "tls.cert_valid", "prefilter"}):
 		r.Statements = append(r.Statements, key.value)
 	case key.value == "filestore":
-		stmt := key.value
+		f := &Filestore{}
 		nextItem := l.nextItem()
 		if nextItem.typ == itemOptionValue {
-			args, err := parseFilestore(nextItem.value)
-			if err != nil {
-				return err
+			var err error
+			if f, err = parseFilestore(nextItem.value); err != nil {
+				return fmt.Errorf("error parsing filestore: %v", err)
 			}
-			stmt += ":" + args
 		}
-		r.Statements = append(r.Statements, stmt)
+		r.Filestore = f
 	case inSlice(key.value, tlsTags):
 		t := &TLSTag{
 			Key: key.value,

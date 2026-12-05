@@ -230,12 +230,135 @@ func TestParseLenMatch(t *testing.T) {
 				Operator: "<>",
 			},
 		},
+		{
+			name:  "explicit equals",
+			input: "=6",
+			kind:  bSize,
+			want: &LenMatch{
+				Kind:     bSize,
+				Num:      6,
+				Operator: "=",
+			},
+		},
+		{
+			name:  "hyphen range",
+			input: "0-159",
+			kind:  dSize,
+			want: &LenMatch{
+				Kind:     dSize,
+				Min:      0,
+				Max:      159,
+				Operator: "-",
+			},
+		},
+		{
+			name:  "hyphen range with spaces, option",
+			input: "4 - 6, raw",
+			kind:  uriLen,
+			want: &LenMatch{
+				Kind:     uriLen,
+				Min:      4,
+				Max:      6,
+				Operator: "-",
+				Options:  []string{"raw"},
+			},
+		},
+		{
+			name:    "not an integer",
+			input:   "abc",
+			kind:    dSize,
+			wantErr: true,
+		},
+		{
+			name:    "trailing operator",
+			input:   "10>",
+			kind:    dSize,
+			wantErr: true,
+		},
+		{
+			name:    "three part range",
+			input:   "4<>6<>8",
+			kind:    dSize,
+			wantErr: true,
+		},
 	} {
 		got, err := parseLenMatch(tt.kind, tt.input)
+		if tt.wantErr {
+			if err == nil {
+				t.Fatalf("%s: parseLenMatch(%q) = %#v; want error", tt.name, tt.input, got)
+			}
+			continue
+		}
 		diff := pretty.Compare(got, tt.want)
 		if diff != "" || (err != nil) != tt.wantErr {
 			t.Fatalf("%s: gotErr:%#v, wantErr:%#v\n diff (-got +want):\n%s", tt.name, err, tt.wantErr, diff)
 		}
+	}
+}
+
+func TestParseLenMatchNegate(t *testing.T) {
+	for _, tt := range []struct {
+		name  string
+		input string
+		want  *LenMatch
+	}{
+		{
+			name:  "not equal",
+			input: `alert tcp any any -> any any (msg:"dsize not equal value"; dsize:!9; sid:7; rev:1;)`,
+			want: &LenMatch{
+				Kind:   dSize,
+				Negate: true,
+				Num:    9,
+			},
+		},
+		{
+			name:  "not equal operator",
+			input: `alert tcp any any -> any any (msg:"dsize not equal value"; dsize:!=9; sid:7; rev:1;)`,
+			want: &LenMatch{
+				Kind:     dSize,
+				Negate:   true,
+				Num:      9,
+				Operator: "=",
+			},
+		},
+		{
+			name:  "negated hyphen range",
+			input: `alert http any any -> any any (msg:"dsize not in range"; dsize:!0-159; sid:5; rev:1;)`,
+			want: &LenMatch{
+				Kind:     dSize,
+				Negate:   true,
+				Min:      0,
+				Max:      159,
+				Operator: "-",
+			},
+		},
+		{
+			name:  "negated bsize",
+			input: `alert ntp any any -> any any (msg:"NTP reference ID size not 3"; ntp.reference_id; bsize:!3; sid:1; rev:1;)`,
+			want: &LenMatch{
+				DataPosition: ntpReferenceID,
+				Kind:         bSize,
+				Negate:       true,
+				Num:          3,
+			},
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := ParseRule(tt.input)
+			if err != nil {
+				t.Fatalf("ParseRule(%q) unexpected error: %v", tt.input, err)
+			}
+			ms := got.LenMatchers()
+			if len(ms) != 1 {
+				t.Fatalf("got %d LenMatchers; want 1", len(ms))
+			}
+			if diff := pretty.Compare(ms[0], tt.want); diff != "" {
+				t.Errorf("diff (-got +want):\n%s", diff)
+			}
+			if gotStr := got.String(); gotStr != tt.input {
+				t.Errorf("got.String() = %q; want %q", gotStr, tt.input)
+			}
+		})
 	}
 }
 

@@ -192,56 +192,51 @@ func parsePCRE(s string) (*PCRE, error) {
 	}, nil
 }
 
+// lenRangeRE matches the min/max forms Suricata accepts for its integer
+// keywords, <min>-<max> and <min><><max>, which are equivalent there.
+var lenRangeRE = regexp.MustCompile(`^(\d+)\s*(-|<>)\s*(\d+)$`)
+
 // parseLenMatch parses a LenMatch (like urilen).
 func parseLenMatch(k lenMatchType, s string) (*LenMatch, error) {
 	m := new(LenMatch)
 	m.Kind = k
+	// Everything up to the first ',' is the comparison, the rest are options.
+	v := strings.TrimSpace(strings.Split(s, ",")[0])
 	switch {
-	// Simple case, no operators.
-	case !strings.ContainsAny(s, "><"):
-		// Ignore options after ','.
-		numTmp := strings.Split(s, ",")[0]
-		num, err := strconv.Atoi(strings.TrimSpace(numTmp))
-		if err != nil {
-			return nil, fmt.Errorf("%v is not an integer", s)
-		}
-		m.Num = num
-
-	// Leading operator, single number.
-	case strings.HasPrefix(s, ">") || strings.HasPrefix(s, "<"):
-		if strings.HasPrefix(s, ">=") || strings.HasPrefix(s, "<=") {
-			m.Operator = s[:2]
-		} else {
-			m.Operator = s[:1]
-		}
-		numTmp := strings.Split(s[len(m.Operator):], ",")[0]
-		num, err := strconv.Atoi(strings.TrimSpace(numTmp))
-		if err != nil {
-			return nil, fmt.Errorf("%v is not an integer", s)
-		}
-		m.Num = num
-
 	// Min/Max center operator.
-	case strings.Contains(s, "<>"):
-		m.Operator = "<>"
-		parts := strings.Split(s, "<>")
-		if len(parts) != 2 {
-			return nil, fmt.Errorf("must have exactly 2 parts for min/max operator. got %d", len(parts))
-		}
-		var min, max int
-		var err error
-		min, err = strconv.Atoi(strings.TrimSpace(parts[0]))
+	case lenRangeRE.MatchString(v):
+		p := lenRangeRE.FindStringSubmatch(v)
+		lo, err := strconv.Atoi(p[1])
 		if err != nil {
-			return nil, fmt.Errorf("%v is not an integer", strings.TrimSpace(parts[0]))
+			return nil, fmt.Errorf("%v is not an integer", p[1])
 		}
-		maxTmp := strings.Split(parts[1], ",")[0]
-		max, err = strconv.Atoi(strings.TrimSpace(maxTmp))
+		hi, err := strconv.Atoi(p[3])
 		if err != nil {
-			return nil, fmt.Errorf("%v is not an integer", strings.TrimSpace(maxTmp))
+			return nil, fmt.Errorf("%v is not an integer", p[3])
 		}
-		// Do stuff to handle options here.
-		m.Min = min
-		m.Max = max
+		m.Operator = p[2]
+		m.Min, m.Max = lo, hi
+
+	// Leading operator, single number. Suricata also accepts an explicit '='.
+	case strings.HasPrefix(v, ">"), strings.HasPrefix(v, "<"), strings.HasPrefix(v, "="):
+		if strings.HasPrefix(v, ">=") || strings.HasPrefix(v, "<=") {
+			m.Operator = v[:2]
+		} else {
+			m.Operator = v[:1]
+		}
+		num, err := strconv.Atoi(strings.TrimSpace(v[len(m.Operator):]))
+		if err != nil {
+			return nil, fmt.Errorf("%v is not an integer", s)
+		}
+		m.Num = num
+
+	// Simple case, no operators.
+	default:
+		num, err := strconv.Atoi(v)
+		if err != nil {
+			return nil, fmt.Errorf("%v is not an integer", s)
+		}
+		m.Num = num
 	}
 
 	// Parse options:
@@ -1588,10 +1583,19 @@ func (r *Rule) option(key item, l *lexer, st *parseState) error {
 			return fmt.Errorf("%s is not a support lenMatch keyword", key.value)
 		}
 		nextItem := l.nextItem()
+		// Suricata's integer keywords take an optional leading '!' meaning the
+		// comparison must not match (e.g. dsize:!9), which the lexer emits as
+		// its own item.
+		var negate bool
+		if nextItem.typ == itemNot {
+			negate = true
+			nextItem = l.nextItem()
+		}
 		m, err := parseLenMatch(k, nextItem.value)
 		if err != nil {
 			return fmt.Errorf("could not parse LenMatch: %v", err)
 		}
+		m.Negate = negate
 		m.DataPosition = st.dataPosition
 		m.FrameName = st.frameName
 		m.DataDirection = st.dataDirection

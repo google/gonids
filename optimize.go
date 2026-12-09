@@ -175,9 +175,34 @@ func (r *Rule) SnortHTTPHeaderFix() bool {
 	return modified
 }
 
+// dataPosition returns a pointer to the sticky buffer position of a matcher,
+// or nil for a kind that does not record one.
+func dataPosition(m orderedMatcher) *DataPos {
+	switch v := m.(type) {
+	case *Content:
+		return &v.DataPosition
+	case *PCRE:
+		return &v.DataPosition
+	case *ByteMatch:
+		return &v.DataPosition
+	case *LenMatch:
+		return &v.DataPosition
+	case *Dataset:
+		return &v.DataPosition
+	case *DataRep:
+		return &v.DataPosition
+	case *Absent:
+		return &v.DataPosition
+	case *Entropy:
+		return &v.DataPosition
+	}
+	return nil
+}
+
 // UpgradeToSuri5 optimizes a Suricata 4.x rule to Suricata 5.x features.
 func (r *Rule) UpgradeToSuri5() bool {
 	var modified bool
+	// Content modifiers only ever attach to a content, so they are mapped here.
 	for _, c := range r.Contents() {
 		// Filter the old modifiers out in place. Removing them while ranging
 		// over c.Options skips the following option and reads the nil'd tail.
@@ -194,9 +219,18 @@ func (r *Rule) UpgradeToSuri5() bool {
 			c.Options[i] = nil
 		}
 		c.Options = opts
-		// old sticky buffer to new sticky buffer
-		if sticky, ok := suri4StickyTo5Sticky[c.DataPosition]; ok {
-			c.DataPosition = sticky
+	}
+
+	// Old sticky buffer to new sticky buffer, for every matcher that records
+	// one. A pcre, byte or length matcher left behind on the old name makes
+	// Rule.String() re-select the buffer after the upgraded content.
+	for _, m := range r.Matchers {
+		pos := dataPosition(m)
+		if pos == nil {
+			continue
+		}
+		if sticky, ok := suri4StickyTo5Sticky[*pos]; ok {
+			*pos = sticky
 			modified = true
 		}
 	}

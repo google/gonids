@@ -1302,11 +1302,15 @@ func (r *Rule) option(key item, l *lexer, st *parseState) error {
 		if err != nil {
 			return fmt.Errorf("comparison number is not an integer: %v", parts[2])
 		}
-		r.StreamMatch = &StreamCmp{
+		sc := &StreamCmp{
 			Direction: strings.TrimSpace(parts[0]),
 			Operator:  strings.TrimSpace(parts[1]),
 			Number:    num,
 		}
+		if r.StreamMatch == nil {
+			r.StreamMatch = sc
+		}
+		r.StreamMatches = append(r.StreamMatches, sc)
 	case key.value == "reference":
 		nextItem := l.nextItem()
 		if nextItem.typ != itemOptionValue {

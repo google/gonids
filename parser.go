@@ -519,6 +519,32 @@ func parseIPRep(s string) (*IPRep, error) {
 	return ir, nil
 }
 
+// parseStreamSize parses a stream_size option (stream_size:<direction>,<operator>,<number>).
+func parseStreamSize(s string) (*StreamCmp, error) {
+	parts := strings.Split(s, ",")
+	if len(parts) != 3 {
+		return nil, fmt.Errorf("invalid number of parts for stream_size: %d", len(parts))
+	}
+	dir := strings.TrimSpace(parts[0])
+	if !inSlice(dir, []string{"server", "client", "both", "either"}) {
+		return nil, fmt.Errorf("invalid direction for stream_size: %s", dir)
+	}
+	op := strings.TrimSpace(parts[1])
+	if !inSlice(op, []string{">=", "<=", ">", "<", "!=", "!", "="}) {
+		return nil, fmt.Errorf("invalid operator for stream_size: %s", op)
+	}
+	numStr := strings.TrimSpace(parts[2])
+	num, err := strconv.ParseUint(numStr, 10, 32)
+	if err != nil {
+		return nil, fmt.Errorf("invalid number for stream_size: %s", numStr)
+	}
+	return &StreamCmp{
+		Direction: dir,
+		Operator:  op,
+		Number:    int(num),
+	}, nil
+}
+
 // parseDataset parses a dataset option.
 func parseDataset(s string) (*Dataset, error) {
 	parts := strings.Split(s, ",")
@@ -1294,21 +1320,12 @@ func (r *Rule) option(key item, l *lexer, st *parseState) error {
 		r.TLSTags = append(r.TLSTags, t)
 	case key.value == "stream_size":
 		nextItem := l.nextItem()
-		parts := strings.Split(nextItem.value, ",")
-		if len(parts) != 3 {
-			return fmt.Errorf("invalid number of parts for stream_size: %d", len(parts))
+		if nextItem.typ != itemOptionValue {
+			return errors.New("no valid value for stream_size")
 		}
-		num, err := strconv.Atoi(strings.TrimSpace(parts[2]))
+		sc, err := parseStreamSize(nextItem.value)
 		if err != nil {
-			return fmt.Errorf("comparison number is not an integer: %v", parts[2])
-		}
-		sc := &StreamCmp{
-			Direction: strings.TrimSpace(parts[0]),
-			Operator:  strings.TrimSpace(parts[1]),
-			Number:    num,
-		}
-		if r.StreamMatch == nil {
-			r.StreamMatch = sc
+			return err
 		}
 		r.StreamMatches = append(r.StreamMatches, sc)
 	case key.value == "reference":

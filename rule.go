@@ -56,9 +56,7 @@ type Rule struct {
 	Statements []string
 	// TLSTags is a slice of TLS related matches.
 	TLSTags []*TLSTag
-	// StreamMatch holds the first stream_size parameter for backward compatibility.
-	StreamMatch *StreamCmp
-	// StreamMatches holds all stream_size parameters.
+	// StreamMatches holds stream_size parameters.
 	StreamMatches []*StreamCmp
 	// Threshold holds threshold parameters.
 	Threshold *Threshold
@@ -1083,7 +1081,7 @@ type TLSTag struct {
 	Value string
 }
 
-// StreamCmp represents a stream comparison (stream_size:>20).
+// StreamCmp represents a stream comparison (stream_size:both,>,20).
 type StreamCmp struct {
 	// Direction of traffic to inspect: server, client, both, either.
 	Direction string
@@ -1835,9 +1833,6 @@ func (r Rule) String() string {
 
 	for _, sm := range r.StreamMatches {
 		fmt.Fprintf(&s, "%s ", sm)
-	}
-	if len(r.StreamMatches) == 0 && r.StreamMatch != nil {
-		fmt.Fprintf(&s, "%s ", r.StreamMatch)
 	}
 
 	if r.Threshold != nil {

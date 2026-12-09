@@ -818,6 +818,7 @@ func TestOptimizeHTTPNegatedPorts(t *testing.T) {
 				t.Errorf("%s: got %v; expected %v", tt.name, got, tt.want)
 			}
 		})
+	}
 
 func TestUpgradeToSuri5String(t *testing.T) {
 	for _, tt := range []struct {

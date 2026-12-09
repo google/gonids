@@ -819,6 +819,7 @@ func TestOptimizeHTTPNegatedPorts(t *testing.T) {
 			}
 		})
 	}
+}
 
 func TestUpgradeToSuri5String(t *testing.T) {
 	for _, tt := range []struct {

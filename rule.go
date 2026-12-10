@@ -737,6 +737,19 @@ func (ts Transforms) String() string {
 }
 
 // hasPrefix reports whether prefix is the leading part of ts.
+// clone returns a deep copy of ts.
+func (ts Transforms) clone() Transforms {
+	if len(ts) == 0 {
+		return nil
+	}
+	dst := make(Transforms, len(ts))
+	for i, t := range ts {
+		cp := *t
+		dst[i] = &cp
+	}
+	return dst
+}
+
 func (ts Transforms) hasPrefix(prefix Transforms) bool {
 	if len(prefix) > len(ts) {
 		return false
@@ -1779,12 +1792,7 @@ func (ms Matchers) String() string {
 	for _, m := range ms {
 		sp := m.stickyPos()
 		ts := m.transforms()
-		// Byte and length matchers built without transforms inspect whatever
-		// chain is active on the buffer, so only a buffer change affects them.
-		_, byteMatch := m.(*ByteMatch)
-		_, lenMatch := m.(*LenMatch)
 		switch {
-		case sp == curPos && (byteMatch || lenMatch) && len(ts) == 0:
 		case sp == curPos && ts.hasPrefix(curTs):
 			// Transforms accumulate on the active buffer, so a chain that extends
 			// the current one only needs the newly added transforms.

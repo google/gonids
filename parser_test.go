@@ -5925,6 +5925,9 @@ func TestParseRecordsTransformsOnByteAndLenMatchers(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ParseRule: %v", err)
 	}
+	if len(r.Matchers) != 2 {
+		t.Fatalf("got %d matchers; expected 2", len(r.Matchers))
+	}
 	want := Transforms{{Name: "url_decode"}}
 	for _, m := range r.Matchers {
 		var got Transforms

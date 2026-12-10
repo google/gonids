@@ -2330,9 +2330,12 @@ func TestMatchersString(t *testing.T) {
 				},
 				&LenMatch{
 					DataPosition: fileData5,
-					Kind:         bSize,
-					Operator:     ">",
-					Num:          64,
+					Transforms: Transforms{
+						{Name: "gunzip", Value: "max-size 1024"},
+					},
+					Kind:     bSize,
+					Operator: ">",
+					Num:      64,
 				},
 			},
 			want: `file.data; gunzip:max-size 1024; content:"MZ"; bsize:>64;`,
@@ -2353,9 +2356,12 @@ func TestMatchersString(t *testing.T) {
 				},
 				&LenMatch{
 					DataPosition: httpURI,
-					Kind:         bSize,
-					Operator:     ">",
-					Num:          6,
+					Transforms: Transforms{
+						{Name: "to_lowercase"},
+					},
+					Kind:     bSize,
+					Operator: ">",
+					Num:      6,
 				},
 				&Content{
 					DataPosition: httpURI,
@@ -2397,8 +2403,11 @@ func TestMatchersString(t *testing.T) {
 				},
 				&LenMatch{
 					DataPosition: httpRequestHeader,
-					Kind:         bSize,
-					Num:          13,
+					Transforms: Transforms{
+						{Name: "header_lowercase"},
+					},
+					Kind: bSize,
+					Num:  13,
 				},
 				&Content{
 					DataPosition: httpRequestHeader,
@@ -2525,6 +2534,10 @@ func TestRuleStringTransformsBeforeByteAndLenMatchers(t *testing.T) {
 		{
 			name: "transform added after a content, then bsize",
 			rule: `alert http any any -> any any (msg:"content bsize"; http.uri; content:"a"; url_decode; bsize:5; sid:1; rev:1;)`,
+		},
+		{
+			name: "buffer selected again before bsize",
+			rule: `alert http any any -> any any (msg:"reselect"; http.uri; to_lowercase; content:"a"; http.uri; bsize:5; sid:1; rev:1;)`,
 		},
 	} {
 		t.Run(tt.name, func(t *testing.T) {

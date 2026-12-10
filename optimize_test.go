@@ -860,3 +860,28 @@ func TestUpgradeToSuri5String(t *testing.T) {
 		}
 	}
 }
+
+func TestSnortHTTPHeaderFixCopiesTransforms(t *testing.T) {
+	c := &Content{
+		Pattern:    []byte("foobar\r\n\r\n"),
+		Transforms: Transforms{{Name: "to_lowercase"}},
+		Options:    []*ContentOption{{"http_header", ""}},
+	}
+	r := &Rule{Matchers: []orderedMatcher{c}}
+	if !r.SnortHTTPHeaderFix() {
+		t.Fatal("SnortHTTPHeaderFix: expected the rule to be modified")
+	}
+	if len(r.Matchers) != 2 {
+		t.Fatalf("got %d matchers; expected 2", len(r.Matchers))
+	}
+	b, ok := r.Matchers[1].(*ByteMatch)
+	if !ok {
+		t.Fatalf("got %T; expected *ByteMatch", r.Matchers[1])
+	}
+	if diff := pretty.Compare(b.Transforms, c.Transforms); diff != "" {
+		t.Errorf("isdataat transforms diff (-got +want):\n%s", diff)
+	}
+	if len(b.Transforms) == 1 && b.Transforms[0] == c.Transforms[0] {
+		t.Error("isdataat shares a *Transform with the content; expected a copy")
+	}
+}

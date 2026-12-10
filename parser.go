@@ -1228,15 +1228,7 @@ type parseState struct {
 // cloneTransforms returns a deep copy of the active transforms slice so that
 // matchers do not share underlying backing arrays or Transform pointers.
 func (st *parseState) cloneTransforms() []*Transform {
-	if len(st.activeTransforms) == 0 {
-		return nil
-	}
-	dst := make([]*Transform, len(st.activeTransforms))
-	for i, t := range st.activeTransforms {
-		cp := *t
-		dst[i] = &cp
-	}
-	return dst
+	return Transforms(st.activeTransforms).clone()
 }
 
 // option decodes an IDS rule option based on its key.

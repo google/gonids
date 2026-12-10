@@ -736,7 +736,6 @@ func (ts Transforms) String() string {
 	return strings.Join(parts, " ")
 }
 
-// hasPrefix reports whether prefix is the leading part of ts.
 // clone returns a deep copy of ts.
 func (ts Transforms) clone() Transforms {
 	if len(ts) == 0 {
@@ -750,6 +749,7 @@ func (ts Transforms) clone() Transforms {
 	return dst
 }
 
+// hasPrefix reports whether prefix is the leading part of ts.
 func (ts Transforms) hasPrefix(prefix Transforms) bool {
 	if len(prefix) > len(ts) {
 		return false

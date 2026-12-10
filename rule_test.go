@@ -2353,9 +2353,12 @@ func TestMatchersString(t *testing.T) {
 				},
 				&LenMatch{
 					DataPosition: fileData5,
-					Kind:         bSize,
-					Operator:     ">",
-					Num:          64,
+					Transforms: Transforms{
+						{Name: "gunzip", Value: "max-size 1024"},
+					},
+					Kind:     bSize,
+					Operator: ">",
+					Num:      64,
 				},
 			},
 			want: `file.data; gunzip:max-size 1024; content:"MZ"; bsize:>64;`,
@@ -2376,9 +2379,12 @@ func TestMatchersString(t *testing.T) {
 				},
 				&LenMatch{
 					DataPosition: httpURI,
-					Kind:         bSize,
-					Operator:     ">",
-					Num:          6,
+					Transforms: Transforms{
+						{Name: "to_lowercase"},
+					},
+					Kind:     bSize,
+					Operator: ">",
+					Num:      6,
 				},
 				&Content{
 					DataPosition: httpURI,
@@ -2420,8 +2426,11 @@ func TestMatchersString(t *testing.T) {
 				},
 				&LenMatch{
 					DataPosition: httpRequestHeader,
-					Kind:         bSize,
-					Num:          13,
+					Transforms: Transforms{
+						{Name: "header_lowercase"},
+					},
+					Kind: bSize,
+					Num:  13,
 				},
 				&Content{
 					DataPosition: httpRequestHeader,
@@ -2516,6 +2525,51 @@ func TestAbsentString(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			if got := tt.input.String(); got != tt.want {
 				t.Errorf("got %q; want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+// Transforms must stay on the buffer when its first matcher is a byte or
+// length matcher, otherwise Rule.String drops them or moves them after a
+// match keyword.
+func TestRuleStringTransformsBeforeByteAndLenMatchers(t *testing.T) {
+	for _, tt := range []struct {
+		name string
+		rule string
+	}{
+		{
+			name: "bsize after transform",
+			rule: `alert http any any -> any any (msg:"bsize"; http.uri; strip_whitespace; bsize:5; sid:1; rev:1;)`,
+		},
+		{
+			name: "byte_test after transform",
+			rule: `alert http any any -> any any (msg:"byte_test"; http.request_body; from_base64; byte_test:1,=,0x41,0; sid:1; rev:1;)`,
+		},
+		{
+			name: "isdataat after transform",
+			rule: `alert http any any -> any any (msg:"isdataat"; http.uri; url_decode; isdataat:!20; sid:1; rev:1;)`,
+		},
+		{
+			name: "bsize after transform then content",
+			rule: `alert http any any -> any any (msg:"bsize content"; http.uri; url_decode; bsize:5; content:"/a b"; sid:1; rev:1;)`,
+		},
+		{
+			name: "transform added after a content, then bsize",
+			rule: `alert http any any -> any any (msg:"content bsize"; http.uri; content:"a"; url_decode; bsize:5; sid:1; rev:1;)`,
+		},
+		{
+			name: "buffer selected again before bsize",
+			rule: `alert http any any -> any any (msg:"reselect"; http.uri; to_lowercase; content:"a"; http.uri; bsize:5; sid:1; rev:1;)`,
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			r, err := ParseRule(tt.rule)
+			if err != nil {
+				t.Fatalf("%s: ParseRule: %v", tt.name, err)
+			}
+			if got := r.String(); got != tt.rule {
+				t.Errorf("%s: got %v; expected %v", tt.name, got, tt.rule)
 			}
 		})
 	}

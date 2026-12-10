@@ -155,6 +155,7 @@ func (r *Rule) SnortHTTPHeaderFix() bool {
 					FrameName:     c.FrameName,
 					DataDirection: c.DataDirection,
 					DataInstance:  c.DataInstance,
+					Transforms:    c.Transforms.clone(),
 					Kind:          isDataAt,
 					Negate:        true,
 					NumBytes:      "1",

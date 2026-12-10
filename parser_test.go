@@ -6027,3 +6027,28 @@ func TestStreamSizeRoundTrip(t *testing.T) {
 		})
 	}
 }
+
+func TestParseRecordsTransformsOnByteAndLenMatchers(t *testing.T) {
+	r, err := ParseRule(`alert http any any -> any any (msg:"t"; http.uri; url_decode; bsize:5; isdataat:!20; sid:1; rev:1;)`)
+	if err != nil {
+		t.Fatalf("ParseRule: %v", err)
+	}
+	if len(r.Matchers) != 2 {
+		t.Fatalf("got %d matchers; expected 2", len(r.Matchers))
+	}
+	want := Transforms{{Name: "url_decode"}}
+	for _, m := range r.Matchers {
+		var got Transforms
+		switch v := m.(type) {
+		case *ByteMatch:
+			got = v.Transforms
+		case *LenMatch:
+			got = v.Transforms
+		default:
+			continue
+		}
+		if !reflect.DeepEqual(got, want) {
+			t.Errorf("%v: got transforms %v; expected %v", m, got, want)
+		}
+	}
+}

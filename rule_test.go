@@ -653,6 +653,55 @@ func TestLenMatchString(t *testing.T) {
 			},
 			want: `dsize:>=500;`,
 		},
+		{
+			name: "negated num",
+			input: &LenMatch{
+				Kind:   dSize,
+				Negate: true,
+				Num:    9,
+			},
+			want: `dsize:!9;`,
+		},
+		{
+			name: "explicit equals",
+			input: &LenMatch{
+				Kind:     bSize,
+				Num:      10,
+				Operator: "=",
+			},
+			want: `bsize:=10;`,
+		},
+		{
+			name: "negated explicit equals",
+			input: &LenMatch{
+				Kind:     dSize,
+				Negate:   true,
+				Num:      9,
+				Operator: "=",
+			},
+			want: `dsize:!=9;`,
+		},
+		{
+			name: "hyphen range",
+			input: &LenMatch{
+				Kind:     dSize,
+				Min:      0,
+				Max:      159,
+				Operator: "-",
+			},
+			want: `dsize:0-159;`,
+		},
+		{
+			name: "negated hyphen range",
+			input: &LenMatch{
+				Kind:     dSize,
+				Negate:   true,
+				Min:      0,
+				Max:      159,
+				Operator: "-",
+			},
+			want: `dsize:!0-159;`,
+		},
 	} {
 		got := tt.input.String()
 		if got != tt.want {

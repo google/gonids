@@ -196,23 +196,49 @@ func parsePCRE(s string) (*PCRE, error) {
 // keywords, <min>-<max> and <min><><max>, which are equivalent there.
 var lenRangeRE = regexp.MustCompile(`^(\d+)\s*(-|<>)\s*(\d+)$`)
 
-// parseLenMatch parses a LenMatch (like urilen).
-func parseLenMatch(k lenMatchType, s string) (*LenMatch, error) {
+// exclusiveLenRange holds the keywords whose range matches strictly between
+// the bounds, so Suricata requires a value to exist between them.
+var exclusiveLenRange = map[lenMatchType]bool{
+	dSize:  true,
+	bSize:  true,
+	uriLen: true,
+}
+
+// parseLenNum parses a number for a LenMatch. Suricata's integer keywords are
+// unsigned, which strconv.Atoi on its own would not enforce (e.g. dsize:-5).
+func parseLenNum(s string) (int, error) {
+	n, err := strconv.ParseUint(s, 10, strconv.IntSize-1)
+	if err != nil {
+		return 0, fmt.Errorf("%v is not an unsigned integer", s)
+	}
+	return int(n), nil
+}
+
+// parseLenMatch parses a LenMatch (like urilen). negate is set for the
+// not-equal form the lexer emits as its own item (e.g. dsize:!9).
+func parseLenMatch(k lenMatchType, negate bool, s string) (*LenMatch, error) {
 	m := new(LenMatch)
 	m.Kind = k
+	m.Negate = negate
 	// Everything up to the first ',' is the comparison, the rest are options.
 	v := strings.TrimSpace(strings.Split(s, ",")[0])
 	switch {
 	// Min/Max center operator.
 	case lenRangeRE.MatchString(v):
 		p := lenRangeRE.FindStringSubmatch(v)
-		lo, err := strconv.Atoi(p[1])
+		lo, err := parseLenNum(p[1])
 		if err != nil {
-			return nil, fmt.Errorf("%v is not an integer", p[1])
+			return nil, err
 		}
-		hi, err := strconv.Atoi(p[3])
+		hi, err := parseLenNum(p[3])
 		if err != nil {
-			return nil, fmt.Errorf("%v is not an integer", p[3])
+			return nil, err
+		}
+		if hi <= lo {
+			return nil, fmt.Errorf("range upper bound must be greater than lower bound: %v", v)
+		}
+		if exclusiveLenRange[k] && hi-lo < 2 {
+			return nil, fmt.Errorf("%s range must contain a value: %v", k, v)
 		}
 		m.Operator = p[2]
 		m.Min, m.Max = lo, hi
@@ -224,17 +250,21 @@ func parseLenMatch(k lenMatchType, s string) (*LenMatch, error) {
 		} else {
 			m.Operator = v[:1]
 		}
-		num, err := strconv.Atoi(strings.TrimSpace(v[len(m.Operator):]))
+		// Suricata negates equality and ranges only, not an inequality.
+		if negate && m.Operator != "=" {
+			return nil, fmt.Errorf("%v cannot be negated", m.Operator)
+		}
+		num, err := parseLenNum(strings.TrimSpace(v[len(m.Operator):]))
 		if err != nil {
-			return nil, fmt.Errorf("%v is not an integer", s)
+			return nil, err
 		}
 		m.Num = num
 
 	// Simple case, no operators.
 	default:
-		num, err := strconv.Atoi(v)
+		num, err := parseLenNum(v)
 		if err != nil {
-			return nil, fmt.Errorf("%v is not an integer", s)
+			return nil, err
 		}
 		m.Num = num
 	}
@@ -1590,12 +1620,15 @@ func (r *Rule) option(key item, l *lexer, st *parseState) error {
 		if nextItem.typ == itemNot {
 			negate = true
 			nextItem = l.nextItem()
+			// Suricata takes the comparison unquoted, so dsize:!"9" is invalid.
+			if nextItem.typ != itemOptionValue {
+				return fmt.Errorf("invalid negated value for %s: %s", key.value, nextItem.value)
+			}
 		}
-		m, err := parseLenMatch(k, nextItem.value)
+		m, err := parseLenMatch(k, negate, nextItem.value)
 		if err != nil {
 			return fmt.Errorf("could not parse LenMatch: %v", err)
 		}
-		m.Negate = negate
 		m.DataPosition = st.dataPosition
 		m.FrameName = st.frameName
 		m.DataDirection = st.dataDirection

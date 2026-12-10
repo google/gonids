@@ -99,6 +99,7 @@ func TestParseLenMatch(t *testing.T) {
 		name    string
 		input   string
 		kind    lenMatchType
+		negate  bool
 		want    *LenMatch
 		wantErr bool
 	}{
@@ -281,8 +282,89 @@ func TestParseLenMatch(t *testing.T) {
 			kind:    dSize,
 			wantErr: true,
 		},
+		{
+			name:    "negative number",
+			input:   "-5",
+			kind:    dSize,
+			wantErr: true,
+		},
+		{
+			name:    "negative number with operator",
+			input:   ">-5",
+			kind:    dSize,
+			wantErr: true,
+		},
+		{
+			name:    "inverted range",
+			input:   "6-4",
+			kind:    dSize,
+			wantErr: true,
+		},
+		{
+			name:    "equal bounds range",
+			input:   "4-4",
+			kind:    dSize,
+			wantErr: true,
+		},
+		{
+			name:    "empty exclusive range",
+			input:   "4<>5",
+			kind:    bSize,
+			wantErr: true,
+		},
+		{
+			name:  "adjacent bounds, kind is not exclusive",
+			input: "4-5",
+			kind:  ipTTL,
+			want: &LenMatch{
+				Kind:     ipTTL,
+				Min:      4,
+				Max:      5,
+				Operator: "-",
+			},
+		},
+		{
+			name:   "negated equals",
+			input:  "=9",
+			kind:   dSize,
+			negate: true,
+			want: &LenMatch{
+				Kind:     dSize,
+				Negate:   true,
+				Num:      9,
+				Operator: "=",
+			},
+		},
+		{
+			name:    "negated less than",
+			input:   "<9",
+			kind:    dSize,
+			negate:  true,
+			wantErr: true,
+		},
+		{
+			name:    "negated less than or equal",
+			input:   "<=9",
+			kind:    dSize,
+			negate:  true,
+			wantErr: true,
+		},
+		{
+			name:    "negated greater than",
+			input:   ">9",
+			kind:    dSize,
+			negate:  true,
+			wantErr: true,
+		},
+		{
+			name:    "negated greater than or equal",
+			input:   ">=9",
+			kind:    dSize,
+			negate:  true,
+			wantErr: true,
+		},
 	} {
-		got, err := parseLenMatch(tt.kind, tt.input)
+		got, err := parseLenMatch(tt.kind, tt.negate, tt.input)
 		if tt.wantErr {
 			if err == nil {
 				t.Fatalf("%s: parseLenMatch(%q) = %#v; want error", tt.name, tt.input, got)
@@ -357,6 +439,48 @@ func TestParseLenMatchNegate(t *testing.T) {
 			}
 			if gotStr := got.String(); gotStr != tt.input {
 				t.Errorf("got.String() = %q; want %q", gotStr, tt.input)
+			}
+		})
+	}
+}
+
+func TestParseLenMatchInvalid(t *testing.T) {
+	for _, tt := range []struct {
+		name  string
+		input string
+	}{
+		{
+			name:  "quoted negated value",
+			input: `alert tcp any any -> any any (msg:"quoted"; dsize:!"9"; sid:1; rev:1;)`,
+		},
+		{
+			name:  "negated greater than",
+			input: `alert tcp any any -> any any (msg:"negated gt"; dsize:!>9; sid:1; rev:1;)`,
+		},
+		{
+			name:  "negated less than or equal",
+			input: `alert tcp any any -> any any (msg:"negated lte"; dsize:!<=9; sid:1; rev:1;)`,
+		},
+		{
+			name:  "inverted range",
+			input: `alert tcp any any -> any any (msg:"inverted range"; dsize:6-4; sid:1; rev:1;)`,
+		},
+		{
+			name:  "empty exclusive range",
+			input: `alert tcp any any -> any any (msg:"empty range"; bsize:4<>5; sid:1; rev:1;)`,
+		},
+		{
+			name:  "negative value",
+			input: `alert tcp any any -> any any (msg:"negative"; dsize:-5; sid:1; rev:1;)`,
+		},
+		{
+			name:  "negative value with operator",
+			input: `alert tcp any any -> any any (msg:"negative gt"; dsize:>-5; sid:1; rev:1;)`,
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			if got, err := ParseRule(tt.input); err == nil {
+				t.Errorf("ParseRule(%q) = %#v; want error", tt.input, got)
 			}
 		})
 	}

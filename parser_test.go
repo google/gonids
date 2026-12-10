@@ -4908,7 +4908,12 @@ func TestParseValueKeywords(t *testing.T) {
 	} {
 		t.Run(tt.opt, func(t *testing.T) {
 			key := strings.SplitN(tt.opt, ":", 2)[0]
-			ruleStr := `alert ip any any -> any any (msg:"test ` + key + `"; content:"test"; ` + tt.opt + `; sid:1; rev:1;)`
+			// The keyword comes first so that one which selects a buffer would move
+			// the content that follows off pkt_data.
+			ruleStr := `alert ip any any -> any any (msg:"test ` + key + `"; ` + tt.opt + `; content:"test"; sid:1; rev:1;)`
+			// Rule.String writes matchers ahead of tags, so the round trip is the
+			// same rule with the content first.
+			wantStr := `alert ip any any -> any any (msg:"test ` + key + `"; content:"test"; ` + tt.opt + `; sid:1; rev:1;)`
 			got, err := ParseRule(ruleStr)
 			if err != nil {
 				t.Fatalf("ParseRule(%q) unexpected error: %v", ruleStr, err)
@@ -4923,8 +4928,8 @@ func TestParseValueKeywords(t *testing.T) {
 			if gotBuf := got.Contents()[0].DataPosition; gotBuf != pktData {
 				t.Errorf("got DataPosition = %q; want pkt_data", gotBuf)
 			}
-			if gotStr := got.String(); gotStr != ruleStr {
-				t.Errorf("got.String() = %q; want %q", gotStr, ruleStr)
+			if gotStr := got.String(); gotStr != wantStr {
+				t.Errorf("got.String() = %q; want %q", gotStr, wantStr)
 			}
 		})
 	}

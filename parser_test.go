@@ -5362,6 +5362,16 @@ func TestParseFilestore(t *testing.T) {
 			rule:    `alert http any any -> any any (msg:"too many"; filestore:both,ssn,tx; sid:7; rev:1;)`,
 			wantErr: true,
 		},
+		{
+			name:    "quoted direction",
+			rule:    `alert http any any -> any any (msg:"quoted"; filestore:"request"; sid:8; rev:1;)`,
+			wantErr: true,
+		},
+		{
+			name:    "negated direction",
+			rule:    `alert http any any -> any any (msg:"negated"; filestore:!request; sid:9; rev:1;)`,
+			wantErr: true,
+		},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			got, err := ParseRule(tt.rule)

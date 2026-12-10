@@ -174,7 +174,9 @@ type Filestore struct {
 	Scope string
 }
 
-// String returns a string for a Filestore.
+// String returns a string for a Filestore. Suricata has no syntax for a scope
+// without a direction, so a Scope set on its own is dropped to keep the output
+// parseable.
 func (f *Filestore) String() string {
 	if f == nil {
 		return ""

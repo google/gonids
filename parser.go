@@ -1311,13 +1311,17 @@ func (r *Rule) option(key item, l *lexer, st *parseState) error {
 		"tls_cert_expired", "tls_cert_valid", "tls.cert_expired", "tls.cert_valid", "prefilter"}):
 		r.Statements = append(r.Statements, key.value)
 	case key.value == "filestore":
-		f := &Filestore{}
 		nextItem := l.nextItem()
-		if nextItem.typ == itemOptionValue {
+		f := &Filestore{}
+		switch nextItem.typ {
+		case itemOptionNoValue:
+		case itemOptionValue:
 			var err error
 			if f, err = parseFilestore(nextItem.value); err != nil {
 				return fmt.Errorf("error parsing filestore: %v", err)
 			}
+		default:
+			return fmt.Errorf("invalid value %q for filestore", nextItem.value)
 		}
 		r.Filestore = f
 	case inSlice(key.value, tlsTags):

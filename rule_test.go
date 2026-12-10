@@ -2452,6 +2452,49 @@ func TestMatchersString(t *testing.T) {
 	}
 }
 
+func TestFilestoreString(t *testing.T) {
+	for _, tt := range []struct {
+		name  string
+		input *Filestore
+		want  string
+	}{
+		{
+			name:  "nil",
+			input: nil,
+			want:  "",
+		},
+		{
+			name:  "bare",
+			input: &Filestore{},
+			want:  "filestore;",
+		},
+		{
+			name:  "direction only",
+			input: &Filestore{Direction: "request"},
+			want:  "filestore:request;",
+		},
+		{
+			name:  "direction and scope",
+			input: &Filestore{Direction: "both", Scope: "ssn"},
+			want:  "filestore:both,ssn;",
+		},
+		{
+			// Suricata reads the scope as the second argument, so it cannot be
+			// expressed without a direction. Drop it rather than emit a rule
+			// that will not parse.
+			name:  "scope without direction",
+			input: &Filestore{Scope: "ssn"},
+			want:  "filestore;",
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := tt.input.String(); got != tt.want {
+				t.Errorf("got %q; want %q", got, tt.want)
+			}
+		})
+	}
+}
+
 func TestAbsentString(t *testing.T) {
 	for _, tt := range []struct {
 		name  string

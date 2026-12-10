@@ -1282,7 +1282,7 @@ func TestParseRule(t *testing.T) {
 		},
 		{
 			name: "test tcp.flags",
-			rule: `alert tcp any any -> any any (msg:"test tcp.flags"; tcp.flags; content:"|02|"; sid:8; rev:1;)`,
+			rule: `alert tcp any any -> any any (msg:"test tcp.flags"; content:"|02|"; tcp.flags:S,CE; sid:8; rev:1;)`,
 			want: &Rule{
 				Action:   "alert",
 				Protocol: "tcp",
@@ -1297,10 +1297,10 @@ func TestParseRule(t *testing.T) {
 				SID:         8,
 				Revision:    1,
 				Description: "test tcp.flags",
+				Tags:        map[string]string{"tcp.flags": "S,CE"},
 				Matchers: []orderedMatcher{
 					&Content{
-						DataPosition: tcpFlags,
-						Pattern:      []byte{2},
+						Pattern: []byte{2},
 					},
 				},
 			},
@@ -4894,15 +4894,8 @@ func TestParseSuri8StickyBuffers(t *testing.T) {
 		"ssh.hassh.server",
 		"ssh.hassh.server.string",
 		"snmp.community",
-		"snmp.pdu_type",
 		"ip.src",
 		"ip.dst",
-		"http2.frametype",
-		"http2.errorcode",
-		"http2.priority",
-		"http2.window",
-		"http2.size_update",
-		"http2.settings",
 		"http2.header",
 		"http2.header_name",
 		"http2.header_value",
@@ -4922,6 +4915,54 @@ func TestParseSuri8StickyBuffers(t *testing.T) {
 			}
 			if gotStr := got.String(); gotStr != ruleStr {
 				t.Errorf("got.String() = %q; want %q", gotStr, ruleStr)
+			}
+		})
+	}
+}
+
+// TestParseValueKeywords covers keywords that take a value and are easily
+// mistaken for sticky buffers because they share a protocol prefix with one.
+func TestParseValueKeywords(t *testing.T) {
+	for _, tt := range []struct {
+		opt  string
+		want string
+	}{
+		{opt: "tcp.flags:A", want: "A"},
+		{opt: "tcp.flags:S,CE", want: "S,CE"},
+		{opt: "tcp.flags:!A", want: "!A"},
+		{opt: "tcp.flags:+AP", want: "+AP"},
+		{opt: "snmp.pdu_type:2", want: "2"},
+		{opt: "http2.frametype:GOAWAY", want: "GOAWAY"},
+		{opt: "http2.errorcode:NO_ERROR", want: "NO_ERROR"},
+		{opt: "http2.priority:>100", want: ">100"},
+		{opt: "http2.window:<100000", want: "<100000"},
+		{opt: "http2.size_update:>4096", want: ">4096"},
+		{opt: "http2.settings:SETTINGS_ENABLE_PUSH=0", want: "SETTINGS_ENABLE_PUSH=0"},
+	} {
+		t.Run(tt.opt, func(t *testing.T) {
+			key := strings.SplitN(tt.opt, ":", 2)[0]
+			// The keyword comes first so that one which selects a buffer would move
+			// the content that follows off pkt_data.
+			ruleStr := `alert ip any any -> any any (msg:"test ` + key + `"; ` + tt.opt + `; content:"test"; sid:1; rev:1;)`
+			// Rule.String writes matchers ahead of tags, so the round trip is the
+			// same rule with the content first.
+			wantStr := `alert ip any any -> any any (msg:"test ` + key + `"; content:"test"; ` + tt.opt + `; sid:1; rev:1;)`
+			got, err := ParseRule(ruleStr)
+			if err != nil {
+				t.Fatalf("ParseRule(%q) unexpected error: %v", ruleStr, err)
+			}
+			if gotVal := got.Tags[key]; gotVal != tt.want {
+				t.Errorf("got Tags[%q] = %q; want %q", key, gotVal, tt.want)
+			}
+			// The keyword must not select a buffer for the content that follows.
+			if len(got.Contents()) != 1 {
+				t.Fatalf("got %d contents; want 1", len(got.Contents()))
+			}
+			if gotBuf := got.Contents()[0].DataPosition; gotBuf != pktData {
+				t.Errorf("got DataPosition = %q; want pkt_data", gotBuf)
+			}
+			if gotStr := got.String(); gotStr != wantStr {
+				t.Errorf("got.String() = %q; want %q", gotStr, wantStr)
 			}
 		})
 	}

@@ -1664,10 +1664,6 @@ func TestDataPosString(t *testing.T) {
 			want: "tcp.hdr",
 		},
 		{
-			val:  tcpFlags,
-			want: "tcp.flags",
-		},
-		{
 			val:  udpHdr,
 			want: "udp.hdr",
 		},
@@ -1741,10 +1737,6 @@ func TestIsStickyBuffer(t *testing.T) {
 			want: true,
 		},
 		{
-			buf:  "tcp.flags",
-			want: true,
-		},
-		{
 			buf:  "udp.hdr",
 			want: true,
 		},
@@ -1767,6 +1759,19 @@ func TestIsStickyBuffer(t *testing.T) {
 		{
 			buf:  "dce_stub_data",
 			want: true,
+		},
+		// Keywords that take a value, not sticky buffers.
+		{
+			buf:  "tcp.flags",
+			want: false,
+		},
+		{
+			buf:  "snmp.pdu_type",
+			want: false,
+		},
+		{
+			buf:  "http2.frametype",
+			want: false,
 		},
 	} {
 		got := isStickyBuffer(tt.buf)
@@ -1828,11 +1833,6 @@ func TestStickyBuffer(t *testing.T) {
 			wantErr: false,
 		},
 		{
-			s:       "tcp.flags",
-			want:    tcpFlags,
-			wantErr: false,
-		},
-		{
 			s:       "udp.hdr",
 			want:    udpHdr,
 			wantErr: false,
@@ -1861,6 +1861,22 @@ func TestStickyBuffer(t *testing.T) {
 			s:       "dce_stub_data",
 			want:    dceStubData,
 			wantErr: false,
+		},
+		// Keywords that take a value, not sticky buffers.
+		{
+			s:       "tcp.flags",
+			want:    pktData,
+			wantErr: true,
+		},
+		{
+			s:       "snmp.pdu_type",
+			want:    pktData,
+			wantErr: true,
+		},
+		{
+			s:       "http2.window",
+			want:    pktData,
+			wantErr: true,
 		},
 	} {
 		got, gotErr := StickyBuffer(tt.s)

@@ -280,7 +280,6 @@ const (
 	httpResponseHeader
 	fileMagic
 	tcpHdr
-	tcpFlags
 	udpHdr
 	icmpv4Hdr
 	icmpv6Hdr
@@ -309,17 +308,10 @@ const (
 	sshHasshServerString
 	// SNMP Sticky Buffers
 	snmpCommunity
-	snmpPDUType
 	// IP Sticky Buffers
 	ipSrc
 	ipDst
 	// HTTP/2 Sticky Buffers
-	http2Frametype
-	http2Errorcode
-	http2Priority
-	http2Window
-	http2SizeUpdate
-	http2Settings
 	http2Header
 	http2HeaderName
 	http2HeaderValue
@@ -533,7 +525,6 @@ var stickyBuffers = map[DataPos]string{
 	httpResponseHeader: "http.response_header",
 	fileMagic:          "file.magic",
 	tcpHdr:             "tcp.hdr",
-	tcpFlags:           "tcp.flags",
 	udpHdr:             "udp.hdr",
 	icmpv4Hdr:          "icmpv4.hdr",
 	icmpv6Hdr:          "icmpv6.hdr",
@@ -560,17 +551,10 @@ var stickyBuffers = map[DataPos]string{
 	sshHasshServerString: "ssh.hassh.server.string",
 	// SNMP Sticky Buffers
 	snmpCommunity: "snmp.community",
-	snmpPDUType:   "snmp.pdu_type",
 	// IP Sticky Buffers
 	ipSrc: "ip.src",
 	ipDst: "ip.dst",
 	// HTTP/2 Sticky Buffers
-	http2Frametype:   "http2.frametype",
-	http2Errorcode:   "http2.errorcode",
-	http2Priority:    "http2.priority",
-	http2Window:      "http2.window",
-	http2SizeUpdate:  "http2.size_update",
-	http2Settings:    "http2.settings",
 	http2Header:      "http2.header",
 	http2HeaderName:  "http2.header_name",
 	http2HeaderValue: "http2.header_value",

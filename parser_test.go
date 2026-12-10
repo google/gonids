@@ -2135,10 +2135,43 @@ func TestParseRule(t *testing.T) {
 				SID:         1337,
 				Revision:    1,
 				Description: "foo",
-				StreamMatch: &StreamCmp{
-					Direction: "both",
-					Operator:  ">",
-					Number:    19,
+				StreamMatches: []*StreamCmp{
+					{
+						Direction: "both",
+						Operator:  ">",
+						Number:    19,
+					},
+				},
+			},
+		},
+		{
+			name: "multiple stream_size",
+			rule: `alert tcp $HOME_NET any -> $EXTERNAL_NET any (msg:"foo"; stream_size:client,>,10; stream_size:server,<,100; sid:1337; rev:1;)`,
+			want: &Rule{
+				Action:   "alert",
+				Protocol: "tcp",
+				Source: Network{
+					Nets:  []string{"$HOME_NET"},
+					Ports: []string{"any"},
+				},
+				Destination: Network{
+					Nets:  []string{"$EXTERNAL_NET"},
+					Ports: []string{"any"},
+				},
+				SID:         1337,
+				Revision:    1,
+				Description: "foo",
+				StreamMatches: []*StreamCmp{
+					{
+						Direction: "client",
+						Operator:  ">",
+						Number:    10,
+					},
+					{
+						Direction: "server",
+						Operator:  "<",
+						Number:    100,
+					},
 				},
 			},
 		},
@@ -5912,6 +5945,81 @@ func TestParsePCREMultiBuffer(t *testing.T) {
 			}
 			if got.PCREs()[0].DataInstance != 1 {
 				t.Errorf("got.PCREs()[0].DataInstance = %d; want 1", got.PCREs()[0].DataInstance)
+			}
+			if gotStr := got.String(); gotStr != tt.rule {
+				t.Errorf("got.String() = %q; want %q", gotStr, tt.rule)
+			}
+		})
+	}
+}
+
+func TestStreamSizeRoundTrip(t *testing.T) {
+	for _, tt := range []struct {
+		name    string
+		rule    string
+		wantErr bool
+	}{
+		{
+			name: "single_stream_size",
+			rule: `alert tcp $HOME_NET any -> $EXTERNAL_NET any (msg:"single stream_size"; stream_size:both,>,19; sid:3; rev:1;)`,
+		},
+		{
+			name: "multiple_stream_size",
+			rule: `alert tcp $HOME_NET any -> $EXTERNAL_NET any (msg:"multi stream_size"; stream_size:client,>,10; stream_size:server,<,100; sid:4; rev:1;)`,
+		},
+		{
+			name:    "missing_value",
+			rule:    `alert tcp any any -> any any (msg:"bad"; stream_size; sid:5; rev:1;)`,
+			wantErr: true,
+		},
+		{
+			name:    "quoted_value",
+			rule:    `alert tcp any any -> any any (msg:"bad"; stream_size:"client,>,10"; sid:6; rev:1;)`,
+			wantErr: true,
+		},
+		{
+			name:    "wrong_part_count",
+			rule:    `alert tcp any any -> any any (msg:"bad"; stream_size:client,>; sid:7; rev:1;)`,
+			wantErr: true,
+		},
+		{
+			name:    "invalid_direction",
+			rule:    `alert tcp any any -> any any (msg:"bad"; stream_size:upstream,>,10; sid:8; rev:1;)`,
+			wantErr: true,
+		},
+		{
+			name:    "uppercase_direction",
+			rule:    `alert tcp any any -> any any (msg:"bad"; stream_size:CLIENT,>,10; sid:9; rev:1;)`,
+			wantErr: true,
+		},
+		{
+			name:    "invalid_operator",
+			rule:    `alert tcp any any -> any any (msg:"bad"; stream_size:client,==,10; sid:10; rev:1;)`,
+			wantErr: true,
+		},
+		{
+			name:    "negative_number",
+			rule:    `alert tcp any any -> any any (msg:"bad"; stream_size:client,>,-1; sid:11; rev:1;)`,
+			wantErr: true,
+		},
+		{
+			name:    "non_integer_number",
+			rule:    `alert tcp any any -> any any (msg:"bad"; stream_size:client,>,abc; sid:12; rev:1;)`,
+			wantErr: true,
+		},
+		{
+			name:    "uint32_overflow",
+			rule:    `alert tcp any any -> any any (msg:"bad"; stream_size:client,>,4294967296; sid:13; rev:1;)`,
+			wantErr: true,
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := ParseRule(tt.rule)
+			if (err != nil) != tt.wantErr {
+				t.Fatalf("ParseRule(%q) error = %v, wantErr %v", tt.rule, err, tt.wantErr)
+			}
+			if tt.wantErr {
+				return
 			}
 			if gotStr := got.String(); gotStr != tt.rule {
 				t.Errorf("got.String() = %q; want %q", gotStr, tt.rule)

@@ -951,6 +951,7 @@ type LenMatch struct {
 	DataInstance  int
 	Transforms    Transforms
 	Kind          lenMatchType
+	Negate        bool // Negate is true for a negated comparison (e.g. dsize:!9).
 	Min           int
 	Max           int
 	Num           int
@@ -1503,8 +1504,11 @@ func (b ByteMatch) transforms() Transforms {
 func (i LenMatch) String() string {
 	var s strings.Builder
 	fmt.Fprintf(&s, "%s:", i.Kind)
+	if i.Negate {
+		fmt.Fprintf(&s, "!")
+	}
 	switch {
-	case i.Operator == "<>":
+	case i.Operator == "<>" || i.Operator == "-":
 		fmt.Fprintf(&s, "%d%s%d", i.Min, i.Operator, i.Max)
 	case i.Operator != "":
 		fmt.Fprintf(&s, "%s%d", i.Operator, i.Num)

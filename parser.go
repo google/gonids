@@ -196,14 +196,6 @@ func parsePCRE(s string) (*PCRE, error) {
 // keywords, <min>-<max> and <min><><max>, which are equivalent there.
 var lenRangeRE = regexp.MustCompile(`^(\d+)\s*(-|<>)\s*(\d+)$`)
 
-// exclusiveLenRange holds the keywords whose range matches strictly between
-// the bounds, so Suricata requires a value to exist between them.
-var exclusiveLenRange = map[lenMatchType]bool{
-	dSize:  true,
-	bSize:  true,
-	uriLen: true,
-}
-
 // parseLenNum parses a number for a LenMatch. Suricata's integer keywords are
 // unsigned, which strconv.Atoi on its own would not enforce (e.g. dsize:-5).
 func parseLenNum(s string) (int, error) {
@@ -237,7 +229,9 @@ func parseLenMatch(k lenMatchType, negate bool, s string) (*LenMatch, error) {
 		if hi <= lo {
 			return nil, fmt.Errorf("range upper bound must be greater than lower bound: %v", v)
 		}
-		if exclusiveLenRange[k] && hi-lo < 2 {
+		// Suricata's integer keyword ranges are exclusive (lo < val < hi),
+		// so adjacent bounds like 4-5 cannot match any value.
+		if hi-lo < 2 {
 			return nil, fmt.Errorf("%s range must contain a value: %v", k, v)
 		}
 		m.Operator = p[2]

@@ -313,13 +313,19 @@ func TestParseLenMatch(t *testing.T) {
 			wantErr: true,
 		},
 		{
-			name:  "adjacent bounds, kind is not exclusive",
-			input: "4-5",
+			name:    "adjacent bounds on ttl",
+			input:   "4-5",
+			kind:    ipTTL,
+			wantErr: true,
+		},
+		{
+			name:  "valid range on ttl",
+			input: "4-6",
 			kind:  ipTTL,
 			want: &LenMatch{
 				Kind:     ipTTL,
 				Min:      4,
-				Max:      5,
+				Max:      6,
 				Operator: "-",
 			},
 		},
@@ -468,6 +474,10 @@ func TestParseLenMatchInvalid(t *testing.T) {
 		{
 			name:  "empty exclusive range",
 			input: `alert tcp any any -> any any (msg:"empty range"; bsize:4<>5; sid:1; rev:1;)`,
+		},
+		{
+			name:  "empty range on ttl",
+			input: `alert ip any any -> any any (msg:"empty ttl range"; ttl:4-5; sid:1; rev:1;)`,
 		},
 		{
 			name:  "negative value",

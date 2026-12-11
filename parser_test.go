@@ -99,6 +99,7 @@ func TestParseLenMatch(t *testing.T) {
 		name    string
 		input   string
 		kind    lenMatchType
+		negate  bool
 		want    *LenMatch
 		wantErr bool
 	}{
@@ -230,12 +231,258 @@ func TestParseLenMatch(t *testing.T) {
 				Operator: "<>",
 			},
 		},
+		{
+			name:  "explicit equals",
+			input: "=6",
+			kind:  bSize,
+			want: &LenMatch{
+				Kind:     bSize,
+				Num:      6,
+				Operator: "=",
+			},
+		},
+		{
+			name:  "hyphen range",
+			input: "0-159",
+			kind:  dSize,
+			want: &LenMatch{
+				Kind:     dSize,
+				Min:      0,
+				Max:      159,
+				Operator: "-",
+			},
+		},
+		{
+			name:  "hyphen range with spaces, option",
+			input: "4 - 6, raw",
+			kind:  uriLen,
+			want: &LenMatch{
+				Kind:     uriLen,
+				Min:      4,
+				Max:      6,
+				Operator: "-",
+				Options:  []string{"raw"},
+			},
+		},
+		{
+			name:    "not an integer",
+			input:   "abc",
+			kind:    dSize,
+			wantErr: true,
+		},
+		{
+			name:    "trailing operator",
+			input:   "10>",
+			kind:    dSize,
+			wantErr: true,
+		},
+		{
+			name:    "three part range",
+			input:   "4<>6<>8",
+			kind:    dSize,
+			wantErr: true,
+		},
+		{
+			name:    "negative number",
+			input:   "-5",
+			kind:    dSize,
+			wantErr: true,
+		},
+		{
+			name:    "negative number with operator",
+			input:   ">-5",
+			kind:    dSize,
+			wantErr: true,
+		},
+		{
+			name:    "inverted range",
+			input:   "6-4",
+			kind:    dSize,
+			wantErr: true,
+		},
+		{
+			name:    "equal bounds range",
+			input:   "4-4",
+			kind:    dSize,
+			wantErr: true,
+		},
+		{
+			name:    "empty exclusive range",
+			input:   "4<>5",
+			kind:    bSize,
+			wantErr: true,
+		},
+		{
+			name:  "adjacent bounds, kind is not exclusive",
+			input: "4-5",
+			kind:  ipTTL,
+			want: &LenMatch{
+				Kind:     ipTTL,
+				Min:      4,
+				Max:      5,
+				Operator: "-",
+			},
+		},
+		{
+			name:   "negated equals",
+			input:  "=9",
+			kind:   dSize,
+			negate: true,
+			want: &LenMatch{
+				Kind:     dSize,
+				Negate:   true,
+				Num:      9,
+				Operator: "=",
+			},
+		},
+		{
+			name:    "negated less than",
+			input:   "<9",
+			kind:    dSize,
+			negate:  true,
+			wantErr: true,
+		},
+		{
+			name:    "negated less than or equal",
+			input:   "<=9",
+			kind:    dSize,
+			negate:  true,
+			wantErr: true,
+		},
+		{
+			name:    "negated greater than",
+			input:   ">9",
+			kind:    dSize,
+			negate:  true,
+			wantErr: true,
+		},
+		{
+			name:    "negated greater than or equal",
+			input:   ">=9",
+			kind:    dSize,
+			negate:  true,
+			wantErr: true,
+		},
 	} {
-		got, err := parseLenMatch(tt.kind, tt.input)
+		got, err := parseLenMatch(tt.kind, tt.negate, tt.input)
+		if tt.wantErr {
+			if err == nil {
+				t.Fatalf("%s: parseLenMatch(%q) = %#v; want error", tt.name, tt.input, got)
+			}
+			continue
+		}
 		diff := pretty.Compare(got, tt.want)
 		if diff != "" || (err != nil) != tt.wantErr {
 			t.Fatalf("%s: gotErr:%#v, wantErr:%#v\n diff (-got +want):\n%s", tt.name, err, tt.wantErr, diff)
 		}
+	}
+}
+
+func TestParseLenMatchNegate(t *testing.T) {
+	for _, tt := range []struct {
+		name  string
+		input string
+		want  *LenMatch
+	}{
+		{
+			name:  "not equal",
+			input: `alert tcp any any -> any any (msg:"dsize not equal value"; dsize:!9; sid:7; rev:1;)`,
+			want: &LenMatch{
+				Kind:   dSize,
+				Negate: true,
+				Num:    9,
+			},
+		},
+		{
+			name:  "not equal operator",
+			input: `alert tcp any any -> any any (msg:"dsize not equal value"; dsize:!=9; sid:7; rev:1;)`,
+			want: &LenMatch{
+				Kind:     dSize,
+				Negate:   true,
+				Num:      9,
+				Operator: "=",
+			},
+		},
+		{
+			name:  "negated hyphen range",
+			input: `alert http any any -> any any (msg:"dsize not in range"; dsize:!0-159; sid:5; rev:1;)`,
+			want: &LenMatch{
+				Kind:     dSize,
+				Negate:   true,
+				Min:      0,
+				Max:      159,
+				Operator: "-",
+			},
+		},
+		{
+			name:  "negated bsize",
+			input: `alert ntp any any -> any any (msg:"NTP reference ID size not 3"; ntp.reference_id; bsize:!3; sid:1; rev:1;)`,
+			want: &LenMatch{
+				DataPosition: ntpReferenceID,
+				Kind:         bSize,
+				Negate:       true,
+				Num:          3,
+			},
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := ParseRule(tt.input)
+			if err != nil {
+				t.Fatalf("ParseRule(%q) unexpected error: %v", tt.input, err)
+			}
+			ms := got.LenMatchers()
+			if len(ms) != 1 {
+				t.Fatalf("got %d LenMatchers; want 1", len(ms))
+			}
+			if diff := pretty.Compare(ms[0], tt.want); diff != "" {
+				t.Errorf("diff (-got +want):\n%s", diff)
+			}
+			if gotStr := got.String(); gotStr != tt.input {
+				t.Errorf("got.String() = %q; want %q", gotStr, tt.input)
+			}
+		})
+	}
+}
+
+func TestParseLenMatchInvalid(t *testing.T) {
+	for _, tt := range []struct {
+		name  string
+		input string
+	}{
+		{
+			name:  "quoted negated value",
+			input: `alert tcp any any -> any any (msg:"quoted"; dsize:!"9"; sid:1; rev:1;)`,
+		},
+		{
+			name:  "negated greater than",
+			input: `alert tcp any any -> any any (msg:"negated gt"; dsize:!>9; sid:1; rev:1;)`,
+		},
+		{
+			name:  "negated less than or equal",
+			input: `alert tcp any any -> any any (msg:"negated lte"; dsize:!<=9; sid:1; rev:1;)`,
+		},
+		{
+			name:  "inverted range",
+			input: `alert tcp any any -> any any (msg:"inverted range"; dsize:6-4; sid:1; rev:1;)`,
+		},
+		{
+			name:  "empty exclusive range",
+			input: `alert tcp any any -> any any (msg:"empty range"; bsize:4<>5; sid:1; rev:1;)`,
+		},
+		{
+			name:  "negative value",
+			input: `alert tcp any any -> any any (msg:"negative"; dsize:-5; sid:1; rev:1;)`,
+		},
+		{
+			name:  "negative value with operator",
+			input: `alert tcp any any -> any any (msg:"negative gt"; dsize:>-5; sid:1; rev:1;)`,
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			if got, err := ParseRule(tt.input); err == nil {
+				t.Errorf("ParseRule(%q) = %#v; want error", tt.input, got)
+			}
+		})
 	}
 }
 
@@ -1282,7 +1529,7 @@ func TestParseRule(t *testing.T) {
 		},
 		{
 			name: "test tcp.flags",
-			rule: `alert tcp any any -> any any (msg:"test tcp.flags"; tcp.flags; content:"|02|"; sid:8; rev:1;)`,
+			rule: `alert tcp any any -> any any (msg:"test tcp.flags"; content:"|02|"; tcp.flags:S,CE; sid:8; rev:1;)`,
 			want: &Rule{
 				Action:   "alert",
 				Protocol: "tcp",
@@ -1297,10 +1544,10 @@ func TestParseRule(t *testing.T) {
 				SID:         8,
 				Revision:    1,
 				Description: "test tcp.flags",
+				Tags:        map[string]string{"tcp.flags": "S,CE"},
 				Matchers: []orderedMatcher{
 					&Content{
-						DataPosition: tcpFlags,
-						Pattern:      []byte{2},
+						Pattern: []byte{2},
 					},
 				},
 			},
@@ -2135,10 +2382,43 @@ func TestParseRule(t *testing.T) {
 				SID:         1337,
 				Revision:    1,
 				Description: "foo",
-				StreamMatch: &StreamCmp{
-					Direction: "both",
-					Operator:  ">",
-					Number:    19,
+				StreamMatches: []*StreamCmp{
+					{
+						Direction: "both",
+						Operator:  ">",
+						Number:    19,
+					},
+				},
+			},
+		},
+		{
+			name: "multiple stream_size",
+			rule: `alert tcp $HOME_NET any -> $EXTERNAL_NET any (msg:"foo"; stream_size:client,>,10; stream_size:server,<,100; sid:1337; rev:1;)`,
+			want: &Rule{
+				Action:   "alert",
+				Protocol: "tcp",
+				Source: Network{
+					Nets:  []string{"$HOME_NET"},
+					Ports: []string{"any"},
+				},
+				Destination: Network{
+					Nets:  []string{"$EXTERNAL_NET"},
+					Ports: []string{"any"},
+				},
+				SID:         1337,
+				Revision:    1,
+				Description: "foo",
+				StreamMatches: []*StreamCmp{
+					{
+						Direction: "client",
+						Operator:  ">",
+						Number:    10,
+					},
+					{
+						Direction: "server",
+						Operator:  "<",
+						Number:    100,
+					},
 				},
 			},
 		},
@@ -4339,7 +4619,7 @@ func TestParseRule(t *testing.T) {
 				},
 				SID:         27,
 				Revision:    1,
-				Description: `say "hi"; C\\dir`,
+				Description: `say "hi"; C\dir`,
 			},
 		},
 	} {
@@ -4861,15 +5141,8 @@ func TestParseSuri8StickyBuffers(t *testing.T) {
 		"ssh.hassh.server",
 		"ssh.hassh.server.string",
 		"snmp.community",
-		"snmp.pdu_type",
 		"ip.src",
 		"ip.dst",
-		"http2.frametype",
-		"http2.errorcode",
-		"http2.priority",
-		"http2.window",
-		"http2.size_update",
-		"http2.settings",
 		"http2.header",
 		"http2.header_name",
 		"http2.header_value",
@@ -4889,6 +5162,54 @@ func TestParseSuri8StickyBuffers(t *testing.T) {
 			}
 			if gotStr := got.String(); gotStr != ruleStr {
 				t.Errorf("got.String() = %q; want %q", gotStr, ruleStr)
+			}
+		})
+	}
+}
+
+// TestParseValueKeywords covers keywords that take a value and are easily
+// mistaken for sticky buffers because they share a protocol prefix with one.
+func TestParseValueKeywords(t *testing.T) {
+	for _, tt := range []struct {
+		opt  string
+		want string
+	}{
+		{opt: "tcp.flags:A", want: "A"},
+		{opt: "tcp.flags:S,CE", want: "S,CE"},
+		{opt: "tcp.flags:!A", want: "!A"},
+		{opt: "tcp.flags:+AP", want: "+AP"},
+		{opt: "snmp.pdu_type:2", want: "2"},
+		{opt: "http2.frametype:GOAWAY", want: "GOAWAY"},
+		{opt: "http2.errorcode:NO_ERROR", want: "NO_ERROR"},
+		{opt: "http2.priority:>100", want: ">100"},
+		{opt: "http2.window:<100000", want: "<100000"},
+		{opt: "http2.size_update:>4096", want: ">4096"},
+		{opt: "http2.settings:SETTINGS_ENABLE_PUSH=0", want: "SETTINGS_ENABLE_PUSH=0"},
+	} {
+		t.Run(tt.opt, func(t *testing.T) {
+			key := strings.SplitN(tt.opt, ":", 2)[0]
+			// The keyword comes first so that one which selects a buffer would move
+			// the content that follows off pkt_data.
+			ruleStr := `alert ip any any -> any any (msg:"test ` + key + `"; ` + tt.opt + `; content:"test"; sid:1; rev:1;)`
+			// Rule.String writes matchers ahead of tags, so the round trip is the
+			// same rule with the content first.
+			wantStr := `alert ip any any -> any any (msg:"test ` + key + `"; content:"test"; ` + tt.opt + `; sid:1; rev:1;)`
+			got, err := ParseRule(ruleStr)
+			if err != nil {
+				t.Fatalf("ParseRule(%q) unexpected error: %v", ruleStr, err)
+			}
+			if gotVal := got.Tags[key]; gotVal != tt.want {
+				t.Errorf("got Tags[%q] = %q; want %q", key, gotVal, tt.want)
+			}
+			// The keyword must not select a buffer for the content that follows.
+			if len(got.Contents()) != 1 {
+				t.Fatalf("got %d contents; want 1", len(got.Contents()))
+			}
+			if gotBuf := got.Contents()[0].DataPosition; gotBuf != pktData {
+				t.Errorf("got DataPosition = %q; want pkt_data", gotBuf)
+			}
+			if gotStr := got.String(); gotStr != wantStr {
+				t.Errorf("got.String() = %q; want %q", gotStr, wantStr)
 			}
 		})
 	}
@@ -5865,5 +6186,238 @@ func TestParseEntropy(t *testing.T) {
 				t.Errorf("got.String() = %q; want %q", gotStr, tt.want)
 			}
 		})
+	}
+}
+
+func TestMsgEscapeRoundTrip(t *testing.T) {
+	for _, tt := range []struct {
+		name        string
+		description string
+		wantMsg     string
+	}{
+		{
+			name:        "backslash_before_semicolon",
+			description: `foo\; flowbits:noalert`,
+			wantMsg:     `msg:"foo\\\; flowbits:noalert";`,
+		},
+		{
+			name:        "trailing_backslash",
+			description: `C:\dir\`,
+			wantMsg:     `msg:"C:\\dir\\";`,
+		},
+		{
+			name:        "quotes_semicolon_and_backslash",
+			description: `say "hi"; C\dir`,
+			wantMsg:     `msg:"say \"hi\"\; C\\dir";`,
+		},
+		{
+			name:        "consecutive_semicolons",
+			description: `a;;b`,
+			wantMsg:     `msg:"a\;\;b";`,
+		},
+		{
+			name:        "backslash_before_quote",
+			description: `foo\"bar`,
+			wantMsg:     `msg:"foo\\\"bar";`,
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			in := &Rule{
+				Action:      "alert",
+				Protocol:    "tcp",
+				Source:      Network{Nets: []string{"any"}, Ports: []string{"any"}},
+				Destination: Network{Nets: []string{"any"}, Ports: []string{"any"}},
+				SID:         1,
+				Revision:    1,
+				Description: tt.description,
+			}
+			serialized := in.String()
+			if !strings.Contains(serialized, tt.wantMsg) {
+				t.Fatalf("Rule.String() = %q; want substring %q", serialized, tt.wantMsg)
+			}
+			got, err := ParseRule(serialized)
+			if err != nil {
+				t.Fatalf("ParseRule(%q) unexpected error: %v", serialized, err)
+			}
+			if diff := pretty.Compare(got, in); diff != "" {
+				t.Errorf("round-trip diff (-got +want):\n%s", diff)
+			}
+		})
+	}
+}
+
+func TestParseEntropyMultiBuffer(t *testing.T) {
+	for _, tt := range []struct {
+		name string
+		rule string
+	}{
+		{
+			name: "entropy_in_reselected_file_data",
+			rule: `alert http any any -> any any (msg:"entropy multi-buffer"; file_data; content:"a"; file_data; entropy:value > 5; sid:1; rev:1;)`,
+		},
+		{
+			name: "entropy_followed_by_content_in_reselected_dns_query",
+			rule: `alert dns any any -> any any (msg:"entropy multi-buffer"; dns.query; content:"a"; dns.query; entropy:value > 5; content:"b"; sid:2; rev:1;)`,
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := ParseRule(tt.rule)
+			if err != nil {
+				t.Fatalf("ParseRule(%q) unexpected error: %v", tt.rule, err)
+			}
+			if len(got.Entropies()) != 1 {
+				t.Fatalf("len(got.Entropies()) = %d; want 1", len(got.Entropies()))
+			}
+			if got.Entropies()[0].DataInstance != 1 {
+				t.Errorf("got.Entropies()[0].DataInstance = %d; want 1", got.Entropies()[0].DataInstance)
+			}
+			if gotStr := got.String(); gotStr != tt.rule {
+				t.Errorf("got.String() = %q; want %q", gotStr, tt.rule)
+			}
+		})
+	}
+}
+
+func TestParseEntropyEmptyOptionError(t *testing.T) {
+	for _, input := range []string{"", "bytes 4,, value 7"} {
+		_, err := parseEntropy(input)
+		if err == nil {
+			t.Fatalf("parseEntropy(%q) expected error, got nil", input)
+		}
+		if !strings.Contains(err.Error(), "empty option in entropy") {
+			t.Errorf("parseEntropy(%q) error = %q; want substring %q", input, err.Error(), "empty option in entropy")
+		}
+	}
+}
+
+func TestParsePCREMultiBuffer(t *testing.T) {
+	for _, tt := range []struct {
+		name string
+		rule string
+	}{
+		{
+			name: "pcre_in_reselected_dns_query",
+			rule: `alert dns any any -> any any (msg:"pcre multi-buffer"; dns.query; content:"a"; dns.query; pcre:"/b/"; sid:1; rev:1;)`,
+		},
+		{
+			name: "pcre_followed_by_content_in_reselected_file_data",
+			rule: `alert http any any -> any any (msg:"pcre multi-buffer"; file_data; content:"a"; file_data; pcre:"/b/"; content:"c"; sid:2; rev:1;)`,
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := ParseRule(tt.rule)
+			if err != nil {
+				t.Fatalf("ParseRule(%q) unexpected error: %v", tt.rule, err)
+			}
+			if len(got.PCREs()) != 1 {
+				t.Fatalf("len(got.PCREs()) = %d; want 1", len(got.PCREs()))
+			}
+			if got.PCREs()[0].DataInstance != 1 {
+				t.Errorf("got.PCREs()[0].DataInstance = %d; want 1", got.PCREs()[0].DataInstance)
+			}
+			if gotStr := got.String(); gotStr != tt.rule {
+				t.Errorf("got.String() = %q; want %q", gotStr, tt.rule)
+			}
+		})
+	}
+}
+
+func TestStreamSizeRoundTrip(t *testing.T) {
+	for _, tt := range []struct {
+		name    string
+		rule    string
+		wantErr bool
+	}{
+		{
+			name: "single_stream_size",
+			rule: `alert tcp $HOME_NET any -> $EXTERNAL_NET any (msg:"single stream_size"; stream_size:both,>,19; sid:3; rev:1;)`,
+		},
+		{
+			name: "multiple_stream_size",
+			rule: `alert tcp $HOME_NET any -> $EXTERNAL_NET any (msg:"multi stream_size"; stream_size:client,>,10; stream_size:server,<,100; sid:4; rev:1;)`,
+		},
+		{
+			name:    "missing_value",
+			rule:    `alert tcp any any -> any any (msg:"bad"; stream_size; sid:5; rev:1;)`,
+			wantErr: true,
+		},
+		{
+			name:    "quoted_value",
+			rule:    `alert tcp any any -> any any (msg:"bad"; stream_size:"client,>,10"; sid:6; rev:1;)`,
+			wantErr: true,
+		},
+		{
+			name:    "wrong_part_count",
+			rule:    `alert tcp any any -> any any (msg:"bad"; stream_size:client,>; sid:7; rev:1;)`,
+			wantErr: true,
+		},
+		{
+			name:    "invalid_direction",
+			rule:    `alert tcp any any -> any any (msg:"bad"; stream_size:upstream,>,10; sid:8; rev:1;)`,
+			wantErr: true,
+		},
+		{
+			name:    "uppercase_direction",
+			rule:    `alert tcp any any -> any any (msg:"bad"; stream_size:CLIENT,>,10; sid:9; rev:1;)`,
+			wantErr: true,
+		},
+		{
+			name:    "invalid_operator",
+			rule:    `alert tcp any any -> any any (msg:"bad"; stream_size:client,==,10; sid:10; rev:1;)`,
+			wantErr: true,
+		},
+		{
+			name:    "negative_number",
+			rule:    `alert tcp any any -> any any (msg:"bad"; stream_size:client,>,-1; sid:11; rev:1;)`,
+			wantErr: true,
+		},
+		{
+			name:    "non_integer_number",
+			rule:    `alert tcp any any -> any any (msg:"bad"; stream_size:client,>,abc; sid:12; rev:1;)`,
+			wantErr: true,
+		},
+		{
+			name:    "uint32_overflow",
+			rule:    `alert tcp any any -> any any (msg:"bad"; stream_size:client,>,4294967296; sid:13; rev:1;)`,
+			wantErr: true,
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := ParseRule(tt.rule)
+			if (err != nil) != tt.wantErr {
+				t.Fatalf("ParseRule(%q) error = %v, wantErr %v", tt.rule, err, tt.wantErr)
+			}
+			if tt.wantErr {
+				return
+			}
+			if gotStr := got.String(); gotStr != tt.rule {
+				t.Errorf("got.String() = %q; want %q", gotStr, tt.rule)
+			}
+		})
+	}
+}
+
+func TestParseRecordsTransformsOnByteAndLenMatchers(t *testing.T) {
+	r, err := ParseRule(`alert http any any -> any any (msg:"t"; http.uri; url_decode; bsize:5; isdataat:!20; sid:1; rev:1;)`)
+	if err != nil {
+		t.Fatalf("ParseRule: %v", err)
+	}
+	if len(r.Matchers) != 2 {
+		t.Fatalf("got %d matchers; expected 2", len(r.Matchers))
+	}
+	want := Transforms{{Name: "url_decode"}}
+	for _, m := range r.Matchers {
+		var got Transforms
+		switch v := m.(type) {
+		case *ByteMatch:
+			got = v.Transforms
+		case *LenMatch:
+			got = v.Transforms
+		default:
+			continue
+		}
+		if !reflect.DeepEqual(got, want) {
+			t.Errorf("%v: got transforms %v; expected %v", m, got, want)
+		}
 	}
 }

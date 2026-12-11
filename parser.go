@@ -151,7 +151,7 @@ func parseContent(content string) ([]byte, error) {
 			// A hex block only starts at an unescaped pipe; anything that
 			// doesn't match hexRE here is a literal pipe.
 			if loc := hexRE.FindStringIndex(content[i:]); loc != nil {
-				r, err := hex.DecodeString(hexSepReplacer.Replace(strings.Trim(content[i:i+loc[1]], "|")))
+				r, err := hex.DecodeString(hexSepReplacer.Replace(content[i+1 : i+loc[1]-1]))
 				if err != nil {
 					return nil, fmt.Errorf("invalid hex content %q: %v", content[i:i+loc[1]], err)
 				}
@@ -192,56 +192,81 @@ func parsePCRE(s string) (*PCRE, error) {
 	}, nil
 }
 
-// parseLenMatch parses a LenMatch (like urilen).
-func parseLenMatch(k lenMatchType, s string) (*LenMatch, error) {
+// lenRangeRE matches the min/max forms Suricata accepts for its integer
+// keywords, <min>-<max> and <min><><max>, which are equivalent there.
+var lenRangeRE = regexp.MustCompile(`^(\d+)\s*(-|<>)\s*(\d+)$`)
+
+// exclusiveLenRange holds the keywords whose range matches strictly between
+// the bounds, so Suricata requires a value to exist between them.
+var exclusiveLenRange = map[lenMatchType]bool{
+	dSize:  true,
+	bSize:  true,
+	uriLen: true,
+}
+
+// parseLenNum parses a number for a LenMatch. Suricata's integer keywords are
+// unsigned, which strconv.Atoi on its own would not enforce (e.g. dsize:-5).
+func parseLenNum(s string) (int, error) {
+	n, err := strconv.ParseUint(s, 10, strconv.IntSize-1)
+	if err != nil {
+		return 0, fmt.Errorf("%v is not an unsigned integer", s)
+	}
+	return int(n), nil
+}
+
+// parseLenMatch parses a LenMatch (like urilen). negate is set for the
+// not-equal form the lexer emits as its own item (e.g. dsize:!9).
+func parseLenMatch(k lenMatchType, negate bool, s string) (*LenMatch, error) {
 	m := new(LenMatch)
 	m.Kind = k
+	m.Negate = negate
+	// Everything up to the first ',' is the comparison, the rest are options.
+	v := strings.TrimSpace(strings.Split(s, ",")[0])
 	switch {
-	// Simple case, no operators.
-	case !strings.ContainsAny(s, "><"):
-		// Ignore options after ','.
-		numTmp := strings.Split(s, ",")[0]
-		num, err := strconv.Atoi(strings.TrimSpace(numTmp))
-		if err != nil {
-			return nil, fmt.Errorf("%v is not an integer", s)
-		}
-		m.Num = num
-
-	// Leading operator, single number.
-	case strings.HasPrefix(s, ">") || strings.HasPrefix(s, "<"):
-		if strings.HasPrefix(s, ">=") || strings.HasPrefix(s, "<=") {
-			m.Operator = s[:2]
-		} else {
-			m.Operator = s[:1]
-		}
-		numTmp := strings.Split(s[len(m.Operator):], ",")[0]
-		num, err := strconv.Atoi(strings.TrimSpace(numTmp))
-		if err != nil {
-			return nil, fmt.Errorf("%v is not an integer", s)
-		}
-		m.Num = num
-
 	// Min/Max center operator.
-	case strings.Contains(s, "<>"):
-		m.Operator = "<>"
-		parts := strings.Split(s, "<>")
-		if len(parts) != 2 {
-			return nil, fmt.Errorf("must have exactly 2 parts for min/max operator. got %d", len(parts))
-		}
-		var min, max int
-		var err error
-		min, err = strconv.Atoi(strings.TrimSpace(parts[0]))
+	case lenRangeRE.MatchString(v):
+		p := lenRangeRE.FindStringSubmatch(v)
+		lo, err := parseLenNum(p[1])
 		if err != nil {
-			return nil, fmt.Errorf("%v is not an integer", strings.TrimSpace(parts[0]))
+			return nil, err
 		}
-		maxTmp := strings.Split(parts[1], ",")[0]
-		max, err = strconv.Atoi(strings.TrimSpace(maxTmp))
+		hi, err := parseLenNum(p[3])
 		if err != nil {
-			return nil, fmt.Errorf("%v is not an integer", strings.TrimSpace(maxTmp))
+			return nil, err
 		}
-		// Do stuff to handle options here.
-		m.Min = min
-		m.Max = max
+		if hi <= lo {
+			return nil, fmt.Errorf("range upper bound must be greater than lower bound: %v", v)
+		}
+		if exclusiveLenRange[k] && hi-lo < 2 {
+			return nil, fmt.Errorf("%s range must contain a value: %v", k, v)
+		}
+		m.Operator = p[2]
+		m.Min, m.Max = lo, hi
+
+	// Leading operator, single number. Suricata also accepts an explicit '='.
+	case strings.HasPrefix(v, ">"), strings.HasPrefix(v, "<"), strings.HasPrefix(v, "="):
+		if strings.HasPrefix(v, ">=") || strings.HasPrefix(v, "<=") {
+			m.Operator = v[:2]
+		} else {
+			m.Operator = v[:1]
+		}
+		// Suricata negates equality and ranges only, not an inequality.
+		if negate && m.Operator != "=" {
+			return nil, fmt.Errorf("%v cannot be negated", m.Operator)
+		}
+		num, err := parseLenNum(strings.TrimSpace(v[len(m.Operator):]))
+		if err != nil {
+			return nil, err
+		}
+		m.Num = num
+
+	// Simple case, no operators.
+	default:
+		num, err := parseLenNum(v)
+		if err != nil {
+			return nil, err
+		}
+		m.Num = num
 	}
 
 	// Parse options:
@@ -546,6 +571,30 @@ func parseFilestore(s string) (*Filestore, error) {
 		return nil, fmt.Errorf("invalid scope for filestore: %s", f.Scope)
 	}
 	return f, nil
+// parseStreamSize parses a stream_size option (stream_size:<direction>,<operator>,<number>).
+func parseStreamSize(s string) (*StreamCmp, error) {
+	parts := strings.Split(s, ",")
+	if len(parts) != 3 {
+		return nil, fmt.Errorf("invalid number of parts for stream_size: %d", len(parts))
+	}
+	dir := strings.TrimSpace(parts[0])
+	if !inSlice(dir, []string{"server", "client", "both", "either"}) {
+		return nil, fmt.Errorf("invalid direction for stream_size: %s", dir)
+	}
+	op := strings.TrimSpace(parts[1])
+	if !inSlice(op, []string{">=", "<=", ">", "<", "!=", "!", "="}) {
+		return nil, fmt.Errorf("invalid operator for stream_size: %s", op)
+	}
+	numStr := strings.TrimSpace(parts[2])
+	num, err := strconv.ParseUint(numStr, 10, 32)
+	if err != nil {
+		return nil, fmt.Errorf("invalid number for stream_size: %s", numStr)
+	}
+	return &StreamCmp{
+		Direction: dir,
+		Operator:  op,
+		Number:    int(num),
+	}, nil
 }
 
 // parseDataset parses a dataset option.
@@ -978,15 +1027,15 @@ func unquote(s string) string {
 	return strings.ReplaceAll(s, `\"`, `"`)
 }
 
-// unescapeMsg resolves the escaped quotes and semicolons of a msg value, like
-// Suricata does, so Description holds the message text itself.
+// unescapeMsg resolves the escaped backslashes, quotes, and semicolons of a
+// msg value, like Suricata does, so Description holds the message text itself.
 func unescapeMsg(s string) string {
 	if strings.IndexByte(s, '\\') < 0 {
 		return s
 	}
 	var b strings.Builder
 	for i := 0; i < len(s); i++ {
-		if s[i] == '\\' && i+1 < len(s) && (s[i+1] == '"' || s[i+1] == ';') {
+		if s[i] == '\\' && i+1 < len(s) && (s[i+1] == '\\' || s[i+1] == '"' || s[i+1] == ';') {
 			i++
 		}
 		b.WriteByte(s[i])
@@ -994,10 +1043,10 @@ func unescapeMsg(s string) string {
 	return b.String()
 }
 
-// escapeMsg escapes the quotes and semicolons of a Description so they cannot
-// end the msg string or the option when the rule is parsed again.
+// escapeMsg escapes the backslashes, quotes, and semicolons of a Description
+// so they cannot end the msg string or the option when the rule is parsed again.
 func escapeMsg(s string) string {
-	return strings.NewReplacer(`"`, `\"`, `;`, `\;`).Replace(s)
+	return strings.NewReplacer(`\`, `\\`, `"`, `\"`, `;`, `\;`).Replace(s)
 }
 
 func inSlice(str string, strings []string) bool {
@@ -1231,15 +1280,7 @@ type parseState struct {
 // cloneTransforms returns a deep copy of the active transforms slice so that
 // matchers do not share underlying backing arrays or Transform pointers.
 func (st *parseState) cloneTransforms() []*Transform {
-	if len(st.activeTransforms) == 0 {
-		return nil
-	}
-	dst := make([]*Transform, len(st.activeTransforms))
-	for i, t := range st.activeTransforms {
-		cp := *t
-		dst[i] = &cp
-	}
-	return dst
+	return Transforms(st.activeTransforms).clone()
 }
 
 // option decodes an IDS rule option based on its key.
@@ -1251,8 +1292,10 @@ func (r *Rule) option(key item, l *lexer, st *parseState) error {
 	switch {
 	// TODO: Many of these simple tags could be factored into nicer structures.
 	case inSlice(key.value, []string{"classtype", "flow", "tag", "priority", "app-layer-protocol", "app-layer-state",
-		"flags", "ipopts", "ip_proto", "geoip", "fragbits", "fragoffset", "tos",
+		"flags", "tcp.flags", "ipopts", "ip_proto", "geoip", "fragbits", "fragoffset", "tos",
 		"window", "app-layer-event", "decode-event", "stream-event", "engine-event", "snmp.version",
+		"snmp.pdu_type", "http2.frametype", "http2.errorcode", "http2.priority", "http2.window",
+		"http2.size_update", "http2.settings",
 		"dnp3_func", "dnp3_ind", "krb5_err_code", "dns.opcode",
 		"ipv4-csum", "tcpv4-csum", "udpv4-csum", "icmpv4-csum", "tcpv6-csum", "udpv6-csum", "icmpv6-csum", "igmp-csum",
 		"filemagic", "fileext", "filemd5", "filesha1", "filesha256", "filename", "ftpdata_command",
@@ -1337,19 +1380,14 @@ func (r *Rule) option(key item, l *lexer, st *parseState) error {
 		r.TLSTags = append(r.TLSTags, t)
 	case key.value == "stream_size":
 		nextItem := l.nextItem()
-		parts := strings.Split(nextItem.value, ",")
-		if len(parts) != 3 {
-			return fmt.Errorf("invalid number of parts for stream_size: %d", len(parts))
+		if nextItem.typ != itemOptionValue {
+			return errors.New("no valid value for stream_size")
 		}
-		num, err := strconv.Atoi(strings.TrimSpace(parts[2]))
+		sc, err := parseStreamSize(nextItem.value)
 		if err != nil {
-			return fmt.Errorf("comparison number is not an integer: %v", parts[2])
+			return err
 		}
-		r.StreamMatch = &StreamCmp{
-			Direction: strings.TrimSpace(parts[0]),
-			Operator:  strings.TrimSpace(parts[1]),
-			Number:    num,
-		}
+		r.StreamMatches = append(r.StreamMatches, sc)
 	case key.value == "reference":
 		nextItem := l.nextItem()
 		if nextItem.typ != itemOptionValue {
@@ -1623,6 +1661,7 @@ func (r *Rule) option(key item, l *lexer, st *parseState) error {
 		b.FrameName = st.frameName
 		b.DataDirection = st.dataDirection
 		b.DataInstance = st.dataInstance
+		b.Transforms = st.cloneTransforms()
 
 		r.Matchers = append(r.Matchers, b)
 	case inSlice(key.value, allLenMatchTypeNames()):
@@ -1631,7 +1670,19 @@ func (r *Rule) option(key item, l *lexer, st *parseState) error {
 			return fmt.Errorf("%s is not a support lenMatch keyword", key.value)
 		}
 		nextItem := l.nextItem()
-		m, err := parseLenMatch(k, nextItem.value)
+		// Suricata's integer keywords take an optional leading '!' meaning the
+		// comparison must not match (e.g. dsize:!9), which the lexer emits as
+		// its own item.
+		var negate bool
+		if nextItem.typ == itemNot {
+			negate = true
+			nextItem = l.nextItem()
+			// Suricata takes the comparison unquoted, so dsize:!"9" is invalid.
+			if nextItem.typ != itemOptionValue {
+				return fmt.Errorf("invalid negated value for %s: %s", key.value, nextItem.value)
+			}
+		}
+		m, err := parseLenMatch(k, negate, nextItem.value)
 		if err != nil {
 			return fmt.Errorf("could not parse LenMatch: %v", err)
 		}
@@ -1639,6 +1690,7 @@ func (r *Rule) option(key item, l *lexer, st *parseState) error {
 		m.FrameName = st.frameName
 		m.DataDirection = st.dataDirection
 		m.DataInstance = st.dataInstance
+		m.Transforms = st.cloneTransforms()
 		r.Matchers = append(r.Matchers, m)
 	case key.value == "flowbits":
 		nextItem := l.nextItem()
@@ -1717,6 +1769,7 @@ func (r *Rule) option(key item, l *lexer, st *parseState) error {
 		e.DataPosition = st.dataPosition
 		e.FrameName = st.frameName
 		e.DataDirection = st.dataDirection
+		e.DataInstance = st.dataInstance
 		e.Transforms = st.cloneTransforms()
 		r.Matchers = append(r.Matchers, e)
 	case key.value == "absent":

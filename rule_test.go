@@ -653,6 +653,55 @@ func TestLenMatchString(t *testing.T) {
 			},
 			want: `dsize:>=500;`,
 		},
+		{
+			name: "negated num",
+			input: &LenMatch{
+				Kind:   dSize,
+				Negate: true,
+				Num:    9,
+			},
+			want: `dsize:!9;`,
+		},
+		{
+			name: "explicit equals",
+			input: &LenMatch{
+				Kind:     bSize,
+				Num:      10,
+				Operator: "=",
+			},
+			want: `bsize:=10;`,
+		},
+		{
+			name: "negated explicit equals",
+			input: &LenMatch{
+				Kind:     dSize,
+				Negate:   true,
+				Num:      9,
+				Operator: "=",
+			},
+			want: `dsize:!=9;`,
+		},
+		{
+			name: "hyphen range",
+			input: &LenMatch{
+				Kind:     dSize,
+				Min:      0,
+				Max:      159,
+				Operator: "-",
+			},
+			want: `dsize:0-159;`,
+		},
+		{
+			name: "negated hyphen range",
+			input: &LenMatch{
+				Kind:     dSize,
+				Negate:   true,
+				Min:      0,
+				Max:      159,
+				Operator: "-",
+			},
+			want: `dsize:!0-159;`,
+		},
 	} {
 		got := tt.input.String()
 		if got != tt.want {
@@ -1485,6 +1534,29 @@ func TestRuleString(t *testing.T) {
 			},
 			want: `alert http any any -> any any (msg:"test negated filemagic"; filemagic:!"PE32 executable"; sid:1337; rev:2;)`,
 		},
+		{
+			name: "rule with multiple StreamMatches",
+			input: Rule{
+				Action:   "alert",
+				Protocol: "tcp",
+				Source: Network{
+					Nets:  []string{"$HOME_NET"},
+					Ports: []string{"any"},
+				},
+				Destination: Network{
+					Nets:  []string{"$EXTERNAL_NET"},
+					Ports: []string{"any"},
+				},
+				SID:         1337,
+				Revision:    1,
+				Description: "multi stream_size",
+				StreamMatches: []*StreamCmp{
+					{Direction: "client", Operator: ">", Number: 10},
+					{Direction: "server", Operator: "<", Number: 100},
+				},
+			},
+			want: `alert tcp $HOME_NET any -> $EXTERNAL_NET any (msg:"multi stream_size"; stream_size:client,>,10; stream_size:server,<,100; sid:1337; rev:1;)`,
+		},
 	} {
 		got := tt.input.String()
 		if got != tt.want {
@@ -1641,10 +1713,6 @@ func TestDataPosString(t *testing.T) {
 			want: "tcp.hdr",
 		},
 		{
-			val:  tcpFlags,
-			want: "tcp.flags",
-		},
-		{
 			val:  udpHdr,
 			want: "udp.hdr",
 		},
@@ -1718,10 +1786,6 @@ func TestIsStickyBuffer(t *testing.T) {
 			want: true,
 		},
 		{
-			buf:  "tcp.flags",
-			want: true,
-		},
-		{
 			buf:  "udp.hdr",
 			want: true,
 		},
@@ -1744,6 +1808,19 @@ func TestIsStickyBuffer(t *testing.T) {
 		{
 			buf:  "dce_stub_data",
 			want: true,
+		},
+		// Keywords that take a value, not sticky buffers.
+		{
+			buf:  "tcp.flags",
+			want: false,
+		},
+		{
+			buf:  "snmp.pdu_type",
+			want: false,
+		},
+		{
+			buf:  "http2.frametype",
+			want: false,
 		},
 	} {
 		got := isStickyBuffer(tt.buf)
@@ -1805,11 +1882,6 @@ func TestStickyBuffer(t *testing.T) {
 			wantErr: false,
 		},
 		{
-			s:       "tcp.flags",
-			want:    tcpFlags,
-			wantErr: false,
-		},
-		{
 			s:       "udp.hdr",
 			want:    udpHdr,
 			wantErr: false,
@@ -1838,6 +1910,22 @@ func TestStickyBuffer(t *testing.T) {
 			s:       "dce_stub_data",
 			want:    dceStubData,
 			wantErr: false,
+		},
+		// Keywords that take a value, not sticky buffers.
+		{
+			s:       "tcp.flags",
+			want:    pktData,
+			wantErr: true,
+		},
+		{
+			s:       "snmp.pdu_type",
+			want:    pktData,
+			wantErr: true,
+		},
+		{
+			s:       "http2.window",
+			want:    pktData,
+			wantErr: true,
 		},
 	} {
 		got, gotErr := StickyBuffer(tt.s)
@@ -2330,9 +2418,12 @@ func TestMatchersString(t *testing.T) {
 				},
 				&LenMatch{
 					DataPosition: fileData5,
-					Kind:         bSize,
-					Operator:     ">",
-					Num:          64,
+					Transforms: Transforms{
+						{Name: "gunzip", Value: "max-size 1024"},
+					},
+					Kind:     bSize,
+					Operator: ">",
+					Num:      64,
 				},
 			},
 			want: `file.data; gunzip:max-size 1024; content:"MZ"; bsize:>64;`,
@@ -2353,9 +2444,12 @@ func TestMatchersString(t *testing.T) {
 				},
 				&LenMatch{
 					DataPosition: httpURI,
-					Kind:         bSize,
-					Operator:     ">",
-					Num:          6,
+					Transforms: Transforms{
+						{Name: "to_lowercase"},
+					},
+					Kind:     bSize,
+					Operator: ">",
+					Num:      6,
 				},
 				&Content{
 					DataPosition: httpURI,
@@ -2397,8 +2491,11 @@ func TestMatchersString(t *testing.T) {
 				},
 				&LenMatch{
 					DataPosition: httpRequestHeader,
-					Kind:         bSize,
-					Num:          13,
+					Transforms: Transforms{
+						{Name: "header_lowercase"},
+					},
+					Kind: bSize,
+					Num:  13,
 				},
 				&Content{
 					DataPosition: httpRequestHeader,
@@ -2410,6 +2507,27 @@ func TestMatchersString(t *testing.T) {
 				},
 			},
 			want: `http.request_header; header_lowercase; content:"x-config|3A| END"; bsize:13; http.request_header; header_lowercase; content:"x-id|3A| ";`,
+		},
+		{
+			name: "entropy_in_reselected_multi_buffer",
+			input: Matchers{
+				&Content{
+					DataPosition: fileData,
+					Pattern:      []byte("a"),
+				},
+				&Entropy{
+					DataPosition: fileData,
+					DataInstance: 1,
+					Operator:     ">",
+					Value:        5,
+				},
+				&Content{
+					DataPosition: fileData,
+					DataInstance: 1,
+					Pattern:      []byte("b"),
+				},
+			},
+			want: `file_data; content:"a"; file_data; entropy:value > 5; content:"b";`,
 		},
 		{
 			name: "directional_sticky_buffers_switching_direction",
@@ -2515,6 +2633,51 @@ func TestAbsentString(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			if got := tt.input.String(); got != tt.want {
 				t.Errorf("got %q; want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+// Transforms must stay on the buffer when its first matcher is a byte or
+// length matcher, otherwise Rule.String drops them or moves them after a
+// match keyword.
+func TestRuleStringTransformsBeforeByteAndLenMatchers(t *testing.T) {
+	for _, tt := range []struct {
+		name string
+		rule string
+	}{
+		{
+			name: "bsize after transform",
+			rule: `alert http any any -> any any (msg:"bsize"; http.uri; strip_whitespace; bsize:5; sid:1; rev:1;)`,
+		},
+		{
+			name: "byte_test after transform",
+			rule: `alert http any any -> any any (msg:"byte_test"; http.request_body; from_base64; byte_test:1,=,0x41,0; sid:1; rev:1;)`,
+		},
+		{
+			name: "isdataat after transform",
+			rule: `alert http any any -> any any (msg:"isdataat"; http.uri; url_decode; isdataat:!20; sid:1; rev:1;)`,
+		},
+		{
+			name: "bsize after transform then content",
+			rule: `alert http any any -> any any (msg:"bsize content"; http.uri; url_decode; bsize:5; content:"/a b"; sid:1; rev:1;)`,
+		},
+		{
+			name: "transform added after a content, then bsize",
+			rule: `alert http any any -> any any (msg:"content bsize"; http.uri; content:"a"; url_decode; bsize:5; sid:1; rev:1;)`,
+		},
+		{
+			name: "buffer selected again before bsize",
+			rule: `alert http any any -> any any (msg:"reselect"; http.uri; to_lowercase; content:"a"; http.uri; bsize:5; sid:1; rev:1;)`,
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			r, err := ParseRule(tt.rule)
+			if err != nil {
+				t.Fatalf("%s: ParseRule: %v", tt.name, err)
+			}
+			if got := r.String(); got != tt.rule {
+				t.Errorf("%s: got %v; expected %v", tt.name, got, tt.rule)
 			}
 		})
 	}

@@ -58,8 +58,8 @@ type Rule struct {
 	Filestore *Filestore
 	// TLSTags is a slice of TLS related matches.
 	TLSTags []*TLSTag
-	// StreamMatch holds stream_size parameters.
-	StreamMatch *StreamCmp
+	// StreamMatches holds stream_size parameters.
+	StreamMatches []*StreamCmp
 	// Threshold holds threshold parameters.
 	Threshold *Threshold
 	// DetectionFilter holds detection_filter parameters.
@@ -309,7 +309,6 @@ const (
 	httpResponseHeader
 	fileMagic
 	tcpHdr
-	tcpFlags
 	udpHdr
 	icmpv4Hdr
 	icmpv6Hdr
@@ -338,17 +337,10 @@ const (
 	sshHasshServerString
 	// SNMP Sticky Buffers
 	snmpCommunity
-	snmpPDUType
 	// IP Sticky Buffers
 	ipSrc
 	ipDst
 	// HTTP/2 Sticky Buffers
-	http2Frametype
-	http2Errorcode
-	http2Priority
-	http2Window
-	http2SizeUpdate
-	http2Settings
 	http2Header
 	http2HeaderName
 	http2HeaderValue
@@ -562,7 +554,6 @@ var stickyBuffers = map[DataPos]string{
 	httpResponseHeader: "http.response_header",
 	fileMagic:          "file.magic",
 	tcpHdr:             "tcp.hdr",
-	tcpFlags:           "tcp.flags",
 	udpHdr:             "udp.hdr",
 	icmpv4Hdr:          "icmpv4.hdr",
 	icmpv6Hdr:          "icmpv6.hdr",
@@ -589,17 +580,10 @@ var stickyBuffers = map[DataPos]string{
 	sshHasshServerString: "ssh.hassh.server.string",
 	// SNMP Sticky Buffers
 	snmpCommunity: "snmp.community",
-	snmpPDUType:   "snmp.pdu_type",
 	// IP Sticky Buffers
 	ipSrc: "ip.src",
 	ipDst: "ip.dst",
 	// HTTP/2 Sticky Buffers
-	http2Frametype:   "http2.frametype",
-	http2Errorcode:   "http2.errorcode",
-	http2Priority:    "http2.priority",
-	http2Window:      "http2.window",
-	http2SizeUpdate:  "http2.size_update",
-	http2Settings:    "http2.settings",
 	http2Header:      "http2.header",
 	http2HeaderName:  "http2.header_name",
 	http2HeaderValue: "http2.header_value",
@@ -765,6 +749,19 @@ func (ts Transforms) String() string {
 	return strings.Join(parts, " ")
 }
 
+// clone returns a deep copy of ts.
+func (ts Transforms) clone() Transforms {
+	if len(ts) == 0 {
+		return nil
+	}
+	dst := make(Transforms, len(ts))
+	for i, t := range ts {
+		cp := *t
+		dst[i] = &cp
+	}
+	return dst
+}
+
 // hasPrefix reports whether prefix is the leading part of ts.
 func (ts Transforms) hasPrefix(prefix Transforms) bool {
 	if len(prefix) > len(ts) {
@@ -885,6 +882,7 @@ type ByteMatch struct {
 	FrameName     string
 	DataDirection string
 	DataInstance  int
+	Transforms    Transforms
 	// Kind is a specific operation type we're taking.
 	Kind byteMatchType
 	// Negate indicates negation of a value, currently only used for isdataat.
@@ -980,7 +978,9 @@ type LenMatch struct {
 	FrameName     string
 	DataDirection string
 	DataInstance  int
+	Transforms    Transforms
 	Kind          lenMatchType
+	Negate        bool // Negate is true for a negated comparison (e.g. dsize:!9).
 	Min           int
 	Max           int
 	Num           int
@@ -1043,6 +1043,7 @@ type Entropy struct {
 	DataPosition  DataPos
 	FrameName     string
 	DataDirection string
+	DataInstance  int
 	Transforms    Transforms
 	// Bytes is the number of bytes to inspect. 0 inspects the rest of the buffer.
 	Bytes int
@@ -1109,7 +1110,7 @@ type TLSTag struct {
 	Value string
 }
 
-// StreamCmp represents a stream comparison (stream_size:>20).
+// StreamCmp represents a stream comparison (stream_size:both,>,20).
 type StreamCmp struct {
 	// Direction of traffic to inspect: server, client, both, either.
 	Direction string
@@ -1338,7 +1339,7 @@ func (e Entropy) String() string {
 }
 
 func (e Entropy) stickyPos() stickyPos {
-	return stickyPos{pos: e.DataPosition, frameName: e.FrameName, direction: e.DataDirection}
+	return stickyPos{pos: e.DataPosition, frameName: e.FrameName, direction: e.DataDirection, instance: e.DataInstance}
 }
 
 func (e Entropy) transforms() Transforms {
@@ -1525,15 +1526,18 @@ func (b ByteMatch) stickyPos() stickyPos {
 }
 
 func (b ByteMatch) transforms() Transforms {
-	return nil
+	return b.Transforms
 }
 
 // String returns a string for an length match.
 func (i LenMatch) String() string {
 	var s strings.Builder
 	fmt.Fprintf(&s, "%s:", i.Kind)
+	if i.Negate {
+		fmt.Fprintf(&s, "!")
+	}
 	switch {
-	case i.Operator == "<>":
+	case i.Operator == "<>" || i.Operator == "-":
 		fmt.Fprintf(&s, "%d%s%d", i.Min, i.Operator, i.Max)
 	case i.Operator != "":
 		fmt.Fprintf(&s, "%s%d", i.Operator, i.Num)
@@ -1552,7 +1556,7 @@ func (i LenMatch) stickyPos() stickyPos {
 }
 
 func (i LenMatch) transforms() Transforms {
-	return nil
+	return i.Transforms
 }
 
 // String returns a string for all of the metadata values.
@@ -1805,12 +1809,7 @@ func (ms Matchers) String() string {
 	for _, m := range ms {
 		sp := m.stickyPos()
 		ts := m.transforms()
-		// Byte and length matchers don't record transforms, they inspect whatever
-		// chain is active on the buffer, so only a buffer change affects them.
-		_, byteMatch := m.(*ByteMatch)
-		_, lenMatch := m.(*LenMatch)
 		switch {
-		case sp == curPos && (byteMatch || lenMatch):
 		case sp == curPos && ts.hasPrefix(curTs):
 			// Transforms accumulate on the active buffer, so a chain that extends
 			// the current one only needs the newly added transforms.
@@ -1859,8 +1858,8 @@ func (r Rule) String() string {
 		fmt.Fprintf(&s, "%s ", r.Matchers)
 	}
 
-	if r.StreamMatch != nil {
-		fmt.Fprintf(&s, "%s ", r.StreamMatch)
+	for _, sm := range r.StreamMatches {
+		fmt.Fprintf(&s, "%s ", sm)
 	}
 
 	if r.Threshold != nil {

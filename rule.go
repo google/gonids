@@ -1116,9 +1116,8 @@ type StreamCmp struct {
 	Direction string
 	// Operator is the comparison operator to apply >, <, !=, etc.
 	Operator string
-	// TODO: Can this number be a variable, if yes s/int/string.
-	// Number is the size to compare against
-	Number int
+	// Number is the size to compare against.
+	Number uint32
 }
 
 // within returns the within value for a specific content.

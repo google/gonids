@@ -589,7 +589,7 @@ func parseStreamSize(s string) (*StreamCmp, error) {
 	return &StreamCmp{
 		Direction: dir,
 		Operator:  op,
-		Number:    int(num),
+		Number:    uint32(num),
 	}, nil
 }
 

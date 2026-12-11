@@ -763,6 +763,62 @@ func TestUpgradeToSuri5(t *testing.T) {
 
 			wantMod: true,
 		},
+		{
+			name: "old sticky buffer on dataset, datarep, absent, and entropy",
+			input: &Rule{
+				Matchers: []orderedMatcher{
+					&Dataset{
+						DataPosition: dnsQuery,
+						Cmd:          "isset",
+						Name:         "bad-domains",
+					},
+					&DataRep{
+						DataPosition: dnsQuery,
+						Name:         "rep-domains",
+						Operator:     ">",
+						Value:        50,
+					},
+					&Absent{
+						DataPosition: httpReferer,
+					},
+					&Entropy{
+						DataPosition: fileData,
+						Operator:     ">",
+						Value:        7.5,
+					},
+				},
+			},
+			output: &Rule{
+				Matchers: []orderedMatcher{
+					&Dataset{
+						DataPosition: dnsQuery5,
+						Cmd:          "isset",
+						Name:         "bad-domains",
+					},
+					&DataRep{
+						DataPosition: dnsQuery5,
+						Name:         "rep-domains",
+						Operator:     ">",
+						Value:        50,
+					},
+					&Absent{
+						DataPosition: httpReferer5,
+					},
+					&Entropy{
+						DataPosition: fileData5,
+						Operator:     ">",
+						Value:        7.5,
+					},
+				},
+				Metas: Metadatas{
+					&Metadata{
+						Key:   "gonids",
+						Value: "upgrade_to_suri5"},
+				},
+			},
+
+			wantMod: true,
+		},
 	} {
 		gotMod := tt.input.UpgradeToSuri5()
 		// Expected modification.
@@ -804,6 +860,11 @@ func TestOptimizeHTTPNegatedPorts(t *testing.T) {
 			name: "plain ports still made port independent",
 			rule: `alert tcp $HOME_NET any -> $EXTERNAL_NET $HTTP_PORTS (msg:"http"; content:"GET"; http_method; sid:1; rev:1;)`,
 			want: `alert http $HOME_NET any -> $EXTERNAL_NET any (msg:"http"; content:"GET"; http_method; metadata:gonids http_optimize; sid:1; rev:1;)`,
+		},
+		{
+			name: "plain source ports still made port independent",
+			rule: `alert tcp $EXTERNAL_NET $HTTP_PORTS -> $HOME_NET any (msg:"http from standard port"; content:"200"; http_stat_code; sid:1; rev:1;)`,
+			want: `alert http $EXTERNAL_NET any -> $HOME_NET any (msg:"http from standard port"; content:"200"; http_stat_code; metadata:gonids http_optimize; sid:1; rev:1;)`,
 		},
 	} {
 		t.Run(tt.name, func(t *testing.T) {

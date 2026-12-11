@@ -571,6 +571,8 @@ func parseFilestore(s string) (*Filestore, error) {
 		return nil, fmt.Errorf("invalid scope for filestore: %s", f.Scope)
 	}
 	return f, nil
+}
+
 // parseStreamSize parses a stream_size option (stream_size:<direction>,<operator>,<number>).
 func parseStreamSize(s string) (*StreamCmp, error) {
 	parts := strings.Split(s, ",")

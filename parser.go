@@ -1162,6 +1162,29 @@ func (r *Rule) network(key item) error {
 	return nil
 }
 
+// splitTopLevel splits an address or port list on the commas that are not
+// inside a nested [...] group. Suricata's DetectAddressParse2 and
+// DetectPortParseDo only break a list on the commas they see at depth zero, so
+// a nested group can sit at any position in the list.
+func splitTopLevel(s string) []string {
+	var items []string
+	var depth, start int
+	for i := 0; i < len(s); i++ {
+		switch s[i] {
+		case '[':
+			depth++
+		case ']':
+			depth--
+		case ',':
+			if depth == 0 {
+				items = append(items, s[start:i])
+				start = i + 1
+			}
+		}
+	}
+	return append(items, s[start:])
+}
+
 // Validate that every item is between 1 and 65535.
 func portsValid(p []string) bool {
 	for _, u := range p {
@@ -1172,9 +1195,17 @@ func portsValid(p []string) bool {
 		}
 
 		u = strings.TrimPrefix(u, "!")
+		// A list: validate each entry on its own. Splitting on every comma
+		// instead would cut a nested group in half.
+		if items := splitTopLevel(u); len(items) > 1 {
+			if portsValid(items) {
+				continue
+			}
+			return false
+		}
 		// If this port range is a grouping, check the inner group.
-		if strings.HasPrefix(u, "[") {
-			if portsValid(strings.Split(strings.Trim(u, "[]"), ",")) {
+		if strings.HasPrefix(u, "[") && strings.HasSuffix(u, "]") {
+			if portsValid(splitTopLevel(u[1 : len(u)-1])) {
 				continue
 			}
 			return false
@@ -1219,9 +1250,17 @@ func validNetworks(nets []string) bool {
 		}
 
 		net = strings.TrimPrefix(net, "!")
+		// A list: validate each entry on its own. Splitting on every comma
+		// instead would cut a nested group in half.
+		if items := splitTopLevel(net); len(items) > 1 {
+			if validNetworks(items) {
+				continue
+			}
+			return false
+		}
 		// If this network is a grouping, check the inner group.
-		if strings.HasPrefix(net, "[") || strings.Contains(net, ",") {
-			if validNetworks(strings.Split(strings.Trim(net, "[]"), ",")) {
+		if strings.HasPrefix(net, "[") && strings.HasSuffix(net, "]") {
+			if validNetworks(splitTopLevel(net[1 : len(net)-1])) {
 				continue
 			}
 			return false

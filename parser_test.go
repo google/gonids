@@ -4826,6 +4826,26 @@ func TestPortsValid(t *testing.T) {
 			want:  true,
 		},
 		{
+			name:  "group before a port",
+			input: []string{"[80,443],8080"},
+			want:  true,
+		},
+		{
+			name:  "group between ports",
+			input: []string{"80", "[8080,8081],443"},
+			want:  true,
+		},
+		{
+			name:  "group inside a group",
+			input: []string{"[443,[993,995]]"},
+			want:  true,
+		},
+		{
+			name:  "invalid port after a group",
+			input: []string{"[80,443],99999"},
+			want:  false,
+		},
+		{
 			name:  "invalid port",
 			input: []string{"8080", "87236423"},
 			want:  false,
@@ -4864,10 +4884,62 @@ func TestValidNetworks(t *testing.T) {
 			strs: []string{"192.168.1.1/37", "$FOOBAR", "!192.168.10.1"},
 			want: false,
 		},
+		{
+			name: "group before an address",
+			strs: []string{"[10.0.0.0/8,192.168.0.0/16],!10.1.2.3"},
+			want: true,
+		},
+		{
+			name: "group between addresses",
+			strs: []string{"1.1.1.1", "[2.2.2.2,3.3.3.3],4.4.4.4"},
+			want: true,
+		},
+		{
+			name: "group inside a group",
+			strs: []string{"[2.2.2.2,[3.3.3.3,4.4.4.4]]"},
+			want: true,
+		},
+		{
+			name: "invalid address after a group",
+			strs: []string{"[1.1.1.1,2.2.2.2],192.168.10"},
+			want: false,
+		},
 	} {
 		got := validNetworks(tt.strs)
 		if got != tt.want {
 			t.Fatalf("got=%v; want=%v:\n%s", got, tt.want, tt.name)
+		}
+	}
+}
+
+func TestParseNestedNetworkGroups(t *testing.T) {
+	for _, tt := range []struct {
+		name string
+		rule string
+	}{
+		{
+			name: "group before an address",
+			rule: `alert tcp [[10.0.0.0/8,192.168.0.0/16],!10.1.2.3] any -> any any (msg:"a"; sid:1; rev:1;)`,
+		},
+		{
+			name: "group between addresses",
+			rule: `alert tcp any any -> [1.1.1.1,[2.2.2.2,3.3.3.3],4.4.4.4] any (msg:"a"; sid:1; rev:1;)`,
+		},
+		{
+			name: "group between ports",
+			rule: `alert tcp any any -> any [80,[8080,8081],443] (msg:"a"; sid:1; rev:1;)`,
+		},
+		{
+			name: "group inside a group",
+			rule: `alert tcp any any -> [1.1.1.1,[2.2.2.2,[3.3.3.3,4.4.4.4]]] any (msg:"a"; sid:1; rev:1;)`,
+		},
+	} {
+		r, err := ParseRule(tt.rule)
+		if err != nil {
+			t.Fatalf("%s: ParseRule(%q) got error: %v", tt.name, tt.rule, err)
+		}
+		if got := r.String(); got != tt.rule {
+			t.Fatalf("%s: got=%q; want=%q", tt.name, got, tt.rule)
 		}
 	}
 }

@@ -6347,6 +6347,14 @@ func TestStreamSizeRoundTrip(t *testing.T) {
 			rule: `alert tcp $HOME_NET any -> $EXTERNAL_NET any (msg:"multi stream_size"; stream_size:client,>,10; stream_size:server,<,100; sid:4; rev:1;)`,
 		},
 		{
+			name: "uint32_zero",
+			rule: `alert tcp any any -> any any (msg:"zero stream_size"; stream_size:client,=,0; sid:14; rev:1;)`,
+		},
+		{
+			name: "uint32_max",
+			rule: `alert tcp any any -> any any (msg:"max stream_size"; stream_size:client,<=,4294967295; sid:15; rev:1;)`,
+		},
+		{
 			name:    "missing_value",
 			rule:    `alert tcp any any -> any any (msg:"bad"; stream_size; sid:5; rev:1;)`,
 			wantErr: true,

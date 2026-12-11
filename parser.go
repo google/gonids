@@ -538,6 +538,35 @@ func parseIPRep(s string) (*IPRep, error) {
 	return ir, nil
 }
 
+// filestoreDirections and filestoreScopes are the optional arguments of the
+// filestore keyword, in the order Suricata reads them.
+var (
+	filestoreDirections = []string{"request", "to_server", "response", "to_client", "both"}
+	filestoreScopes     = []string{"file", "tx", "ssn", "flow"}
+)
+
+// parseFilestore parses the optional <direction>,<scope> arguments of a
+// filestore option. They decide which files Suricata writes to disk, so
+// dropping them changes what the rule stores.
+func parseFilestore(s string) (*Filestore, error) {
+	parts := strings.Split(s, ",")
+	if len(parts) > 2 {
+		return nil, fmt.Errorf("wrong number of parts for filestore: %s", s)
+	}
+	f := &Filestore{Direction: strings.ToLower(strings.TrimSpace(parts[0]))}
+	if !inSlice(f.Direction, filestoreDirections) {
+		return nil, fmt.Errorf("invalid direction for filestore: %s", f.Direction)
+	}
+	if len(parts) == 1 {
+		return f, nil
+	}
+	f.Scope = strings.ToLower(strings.TrimSpace(parts[1]))
+	if !inSlice(f.Scope, filestoreScopes) {
+		return nil, fmt.Errorf("invalid scope for filestore: %s", f.Scope)
+	}
+	return f, nil
+}
+
 // parseStreamSize parses a stream_size option (stream_size:<direction>,<operator>,<number>).
 func parseStreamSize(s string) (*StreamCmp, error) {
 	parts := strings.Split(s, ",")
@@ -1317,9 +1346,23 @@ func (r *Rule) option(key item, l *lexer, st *parseState) error {
 			return fmt.Errorf("error parsing requires: %v", err)
 		}
 		r.Requires = req
-	case inSlice(key.value, []string{"sameip", "tls.store", "ftpbounce", "noalert", "alert", "bypass", "filestore",
+	case inSlice(key.value, []string{"sameip", "tls.store", "ftpbounce", "noalert", "alert", "bypass",
 		"tls_cert_expired", "tls_cert_valid", "tls.cert_expired", "tls.cert_valid", "prefilter"}):
 		r.Statements = append(r.Statements, key.value)
+	case key.value == "filestore":
+		nextItem := l.nextItem()
+		f := &Filestore{}
+		switch nextItem.typ {
+		case itemOptionNoValue:
+		case itemOptionValue:
+			var err error
+			if f, err = parseFilestore(nextItem.value); err != nil {
+				return fmt.Errorf("error parsing filestore: %v", err)
+			}
+		default:
+			return fmt.Errorf("invalid value %q for filestore", nextItem.value)
+		}
+		r.Filestore = f
 	case inSlice(key.value, tlsTags):
 		t := &TLSTag{
 			Key: key.value,

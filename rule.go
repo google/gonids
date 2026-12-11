@@ -54,6 +54,8 @@ type Rule struct {
 	Tags map[string]string
 	// Statements is a slice of string. These items are similar to Tags, but have no value. (e.g. 'sameip;')
 	Statements []string
+	// Filestore holds the filestore option, if the rule has one.
+	Filestore *Filestore
 	// TLSTags is a slice of TLS related matches.
 	TLSTags []*TLSTag
 	// StreamMatches holds stream_size parameters.
@@ -160,6 +162,33 @@ type IPRep struct {
 	Operator string
 	// Score is empty when Operator is isset or isnotset.
 	Score string
+}
+
+// Filestore describes a filestore option. Suricata reads the first argument as
+// the direction and the second as the scope; both are optional and are empty
+// for a bare 'filestore;', which stores the matching file in the rule direction.
+type Filestore struct {
+	// Direction is request/to_server, response/to_client or both.
+	Direction string
+	// Scope is file, tx or ssn/flow. It is only set when Direction is set.
+	Scope string
+}
+
+// String returns a string for a Filestore. Suricata has no syntax for a scope
+// without a direction, so a Scope set on its own is dropped to keep the output
+// parseable.
+func (f *Filestore) String() string {
+	if f == nil {
+		return ""
+	}
+	switch {
+	case f.Direction == "":
+		return "filestore;"
+	case f.Scope == "":
+		return fmt.Sprintf("filestore:%s;", f.Direction)
+	default:
+		return fmt.Sprintf("filestore:%s,%s;", f.Direction, f.Scope)
+	}
 }
 
 // Metadatas allows for a Stringer on []*Metadata
@@ -1874,6 +1903,10 @@ func (r Rule) String() string {
 
 	for _, v := range r.Statements {
 		fmt.Fprintf(&s, "%s; ", v)
+	}
+
+	if r.Filestore != nil {
+		fmt.Fprintf(&s, "%s ", r.Filestore)
 	}
 
 	for _, fb := range r.Flowbits {

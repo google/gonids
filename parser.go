@@ -42,9 +42,6 @@ var hexSepReplacer = strings.NewReplacer(" ", "", ",", "")
 // metaSplitRE matches string in metadata.
 var metaSplitRE = regexp.MustCompile(`,\s*`)
 
-// nestedNetRE matches nested network groups.
-var nestedNetRE = regexp.MustCompile(`,(!?\[[^]]*\])`)
-
 // portSplitRE splits port lists and ranges for validation.
 var portSplitRE = regexp.MustCompile(`[:,]`)
 
@@ -1105,21 +1102,27 @@ func (r *Rule) protocol(key item) error {
 // network decodes an IDS rule network (networks and ports) based on its key.
 func (r *Rule) network(key item) error {
 	val := strings.ReplaceAll(key.value, " ", "")
-	// Identify if the whole network component is negated.
-	tmp := strings.TrimPrefix(val, "!")
-	negated := len(tmp) < len(val)
-	// Like Suricata, a leading ! in an unbracketed list such as !1.1.1.1,2.2.2.2
-	// only negates the first entry, so keep it on that entry.
-	if negated && !strings.HasPrefix(tmp, "[") && strings.Contains(tmp, ",") {
-		negated = false
-		tmp = val
+	// Identify if the whole network component is negated. Like Suricata, a
+	// leading ! in front of a list such as !1.1.1.1,2.2.2.2 or
+	// ![1.1.1.1],[2.2.2.2] negates only the first entry, so only take it as
+	// negating the whole set when no top level comma follows the !.
+	negated := false
+	if tmp := strings.TrimPrefix(val, "!"); len(tmp) < len(val) {
+		if parts, ok := splitTopLevel(tmp); ok && len(parts) == 1 {
+			negated = true
+			val = tmp
+		}
 	}
-
-	// This is a hack. We use a regexp to replace the outer `,` with `___`
-	// to give us a discrete string to split on, avoiding the inner `,`.
-	// Specify TrimSuffix and TrimPrefix to ensure only one instance of `[` and `]` are trimmed.
-	tmp = strings.TrimSuffix(strings.TrimPrefix(tmp, "["), "]")
-	items := strings.Split(nestedNetRE.ReplaceAllString(tmp, "___${1}"), "___")
+	// Unwrap the list, but only when the leading [ is the one the final ]
+	// closes: a list of groups such as [1.1.1.1],[2.2.2.2] is not one group and
+	// would lose a bracket at each end.
+	if isWrappedGroup(val) {
+		val = val[1 : len(val)-1]
+	}
+	items, ok := splitTopLevel(val)
+	if !ok {
+		return fmt.Errorf("network component has unbalanced brackets: %v", val)
+	}
 
 	// Validate that no items contain spaces.
 	for _, i := range items {
@@ -1162,11 +1165,17 @@ func (r *Rule) network(key item) error {
 	return nil
 }
 
+// maxGroupDepth caps how deeply address and port groups may nest, matching the
+// limit Suricata enforces in DetectAddressParseInternal and DetectPortParseDo.
+const maxGroupDepth = 64
+
 // splitTopLevel splits an address or port list on the commas that are not
 // inside a nested [...] group. Suricata's DetectAddressParse2 and
 // DetectPortParseDo only break a list on the commas they see at depth zero, so
-// a nested group can sit at any position in the list.
-func splitTopLevel(s string) []string {
+// a nested group can sit at any position in the list. It reports false when the
+// brackets are unbalanced, which also catches a reversed pair such as
+// `$HOME_NET],[GARBAGE` that holds equal counts of [ and ].
+func splitTopLevel(s string) ([]string, bool) {
 	var items []string
 	var depth, start int
 	for i := 0; i < len(s); i++ {
@@ -1175,6 +1184,9 @@ func splitTopLevel(s string) []string {
 			depth++
 		case ']':
 			depth--
+			if depth < 0 {
+				return nil, false
+			}
 		case ',':
 			if depth == 0 {
 				items = append(items, s[start:i])
@@ -1182,48 +1194,97 @@ func splitTopLevel(s string) []string {
 			}
 		}
 	}
-	return append(items, s[start:])
+	if depth != 0 {
+		return nil, false
+	}
+	return append(items, s[start:]), true
+}
+
+// isWrappedGroup reports whether s is a single [...] group, that is whether its
+// leading [ is the one its final ] closes. A list of groups such as
+// [1.1.1.1],[2.2.2.2] is not, so stripping its outer brackets would leave both
+// halves unbalanced.
+func isWrappedGroup(s string) bool {
+	if !strings.HasPrefix(s, "[") || !strings.HasSuffix(s, "]") {
+		return false
+	}
+	depth := 0
+	for i := 0; i < len(s); i++ {
+		switch s[i] {
+		case '[':
+			depth++
+		case ']':
+			depth--
+			if depth == 0 {
+				return i == len(s)-1
+			}
+		}
+	}
+	return false
+}
+
+// validGroupItems validates every entry of an address or port list with
+// validAtom. An entry holding top level commas is validated entry by entry, and
+// an entry that is itself a [...] group is unwrapped and validated the same way,
+// so a group may sit at any position and nest up to maxGroupDepth.
+func validGroupItems(items []string, depth int, validAtom func(string) bool) bool {
+	if depth > maxGroupDepth {
+		return false
+	}
+	for _, item := range items {
+		// Split before trimming the negation, so that a doubly negated entry
+		// such as !!1.1.1.1 keeps its second ! and fails validAtom.
+		group, ok := splitTopLevel(item)
+		if !ok {
+			return false
+		}
+		if len(group) > 1 {
+			if !validGroupItems(group, depth+1, validAtom) {
+				return false
+			}
+			continue
+		}
+		item = strings.TrimPrefix(item, "!")
+		// An empty entry, as in [], [80,,443] or a bare !, is not a list member.
+		if item == "" {
+			return false
+		}
+		if isWrappedGroup(item) {
+			inner, ok := splitTopLevel(item[1 : len(item)-1])
+			if !ok {
+				return false
+			}
+			if !validGroupItems(inner, depth+1, validAtom) {
+				return false
+			}
+			continue
+		}
+		if !validAtom(item) {
+			return false
+		}
+	}
+	return true
 }
 
 // Validate that every item is between 1 and 65535.
 func portsValid(p []string) bool {
-	for _, u := range p {
+	return validGroupItems(p, 0, validPortAtom)
+}
 
-		if strings.Count(u, "[") != strings.Count(u, "]") {
-			// unbalanced groups.
+// Validate that a single port, port range or port variable is in range. The
+// caller has already trimmed the one ! an entry may carry, so a ! left here is
+// a double negation and must not validate.
+func validPortAtom(p string) bool {
+	for _, port := range portSplitRE.Split(p, -1) {
+		if port == "any" || port == "" || strings.HasPrefix(port, "$") {
+			continue
+		}
+		x, err := strconv.Atoi(port)
+		if err != nil {
 			return false
 		}
-
-		u = strings.TrimPrefix(u, "!")
-		// A list: validate each entry on its own. Splitting on every comma
-		// instead would cut a nested group in half.
-		if items := splitTopLevel(u); len(items) > 1 {
-			if portsValid(items) {
-				continue
-			}
+		if x > 65535 || x < 0 {
 			return false
-		}
-		// If this port range is a grouping, check the inner group.
-		if strings.HasPrefix(u, "[") && strings.HasSuffix(u, "]") {
-			if portsValid(splitTopLevel(u[1 : len(u)-1])) {
-				continue
-			}
-			return false
-		}
-
-		ports := portSplitRE.Split(u, -1)
-		for _, port := range ports {
-			port = strings.TrimPrefix(port, "!")
-			if port == "any" || port == "" || strings.HasPrefix(port, "$") {
-				continue
-			}
-			x, err := strconv.Atoi(port)
-			if err != nil {
-				return false
-			}
-			if x > 65535 || x < 0 {
-				return false
-			}
 		}
 	}
 	return true
@@ -1243,38 +1304,19 @@ func validNetwork(i string) bool {
 
 // Validate every item is either a valid ip or ip range.
 func validNetworks(nets []string) bool {
-	for _, net := range nets {
-		if strings.Count(net, "[") != strings.Count(net, "]") {
-			// unbalanced groups.
-			return false
-		}
+	return validGroupItems(nets, 0, validNetAtom)
+}
 
-		net = strings.TrimPrefix(net, "!")
-		// A list: validate each entry on its own. Splitting on every comma
-		// instead would cut a nested group in half.
-		if items := splitTopLevel(net); len(items) > 1 {
-			if validNetworks(items) {
-				continue
-			}
-			return false
-		}
-		// If this network is a grouping, check the inner group.
-		if strings.HasPrefix(net, "[") && strings.HasSuffix(net, "]") {
-			if validNetworks(splitTopLevel(net[1 : len(net)-1])) {
-				continue
-			}
-			return false
-		}
-		switch {
-		case net == "any":
-			continue
-		case strings.HasPrefix(net, "$"):
-			continue
-		case !validNetwork(net):
-			return false
-		}
+// Validate a single address, address range or address variable.
+func validNetAtom(n string) bool {
+	switch {
+	case n == "any":
+		return true
+	case strings.HasPrefix(n, "$"):
+		return true
+	default:
+		return validNetwork(n)
 	}
-	return true
 }
 
 // direction decodes an IDS rule direction based on its key.

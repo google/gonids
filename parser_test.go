@@ -2030,7 +2030,7 @@ func TestParseRule(t *testing.T) {
 					Ports: []string{"any"},
 				},
 				Destination: Network{
-					Nets:  []string{"1.1.1.1,1.1.1.2"},
+					Nets:  []string{"1.1.1.1", "1.1.1.2"},
 					Ports: []string{"any"},
 				},
 				SID:         1,
@@ -3617,7 +3617,7 @@ func TestParseRule(t *testing.T) {
 				Protocol: "tcp",
 				Source: Network{
 					Nets:  []string{"$EXTERNAL_NET"},
-					Ports: []string{"443,465,993,995,25"},
+					Ports: []string{"443", "465", "993", "995", "25"},
 				},
 				Destination: Network{
 					Nets:  []string{"$HOME_NET"},
@@ -3641,7 +3641,7 @@ func TestParseRule(t *testing.T) {
 				Protocol: "tcp",
 				Source: Network{
 					Nets:  []string{"$EXTERNAL_NET"},
-					Ports: []string{"!21,!22,!23,!2100,!3535"},
+					Ports: []string{"!21", "!22", "!23", "!2100", "!3535"},
 				},
 				Destination: Network{
 					Nets:  []string{"$HOME_NET"},
@@ -3670,7 +3670,7 @@ func TestParseRule(t *testing.T) {
 				Destination: Network{
 					Nets:        []string{"any"},
 					NegatePorts: true,
-					Ports:       []string{"80,443,9000"},
+					Ports:       []string{"80", "443", "9000"},
 				},
 				Description: "negated port list",
 				Matchers: []orderedMatcher{
@@ -3689,14 +3689,38 @@ func TestParseRule(t *testing.T) {
 				Action:   "pass",
 				Protocol: "tcp",
 				Source: Network{
-					Nets:  []string{"!10.0.0.1,10.0.0.2"},
+					Nets:  []string{"!10.0.0.1", "10.0.0.2"},
 					Ports: []string{"any"},
 				},
 				Destination: Network{
 					Nets:  []string{"any"},
-					Ports: []string{"!80,443"},
+					Ports: []string{"!80", "443"},
 				},
 				Description: "unbracketed lists",
+				Matchers: []orderedMatcher{
+					&Content{
+						Pattern: []byte("123"),
+					},
+				},
+				SID:      1,
+				Revision: 1,
+			},
+		},
+		{
+			name: "list of groups negating only the first group",
+			rule: `pass tcp ![1.1.1.1],[2.2.2.2] any -> any ![80],[443] (msg:"first group negated"; content:"123"; sid:1; rev:1;)`,
+			want: &Rule{
+				Action:   "pass",
+				Protocol: "tcp",
+				Source: Network{
+					Nets:  []string{"![1.1.1.1]", "[2.2.2.2]"},
+					Ports: []string{"any"},
+				},
+				Destination: Network{
+					Nets:  []string{"any"},
+					Ports: []string{"![80]", "[443]"},
+				},
+				Description: "first group negated",
 				Matchers: []orderedMatcher{
 					&Content{
 						Pattern: []byte("123"),
@@ -3714,7 +3738,7 @@ func TestParseRule(t *testing.T) {
 				Protocol: "tcp",
 				Source: Network{
 					NegateNets: true,
-					Nets:       []string{"$HOME_NET,192.168.1.1"},
+					Nets:       []string{"$HOME_NET", "192.168.1.1"},
 					Ports:      []string{"any"},
 				},
 				Destination: Network{
@@ -3738,7 +3762,7 @@ func TestParseRule(t *testing.T) {
 				Action:   "alert",
 				Protocol: "tcp",
 				Source: Network{
-					Nets:  []string{"174.129.0.0/16,67.202.0.0/18"},
+					Nets:  []string{"174.129.0.0/16", "67.202.0.0/18"},
 					Ports: []string{"any"},
 				},
 				Destination: Network{
@@ -3762,7 +3786,7 @@ func TestParseRule(t *testing.T) {
 				Action:   "alert",
 				Protocol: "tcp",
 				Source: Network{
-					Nets:  []string{"174.129.0.0/16,!67.202.0.0/18"},
+					Nets:  []string{"174.129.0.0/16", "!67.202.0.0/18"},
 					Ports: []string{"any"},
 				},
 				Destination: Network{
@@ -3918,7 +3942,7 @@ func TestParseRule(t *testing.T) {
 				},
 				Destination: Network{
 					Nets:  []string{"$HOME_NET"},
-					Ports: []string{"123,234"},
+					Ports: []string{"123", "234"},
 				},
 				SID:         4321,
 				Description: "bad network definition",
@@ -3937,6 +3961,36 @@ func TestParseRule(t *testing.T) {
 		{
 			name:    "unbalanced port brackets",
 			rule:    `alert http $HOME_NET [1:80,![22,21] any -> $EXTERNAL_NET any (msg:"unbalanced"; content:"foo"; sid:12345; rev:2;)`,
+			wantErr: true,
+		},
+		{
+			name:    "reversed network brackets",
+			rule:    `alert http $HOME_NET],[GARBAGE any -> $EXTERNAL_NET any (msg:"reversed"; content:"foo"; sid:12345; rev:2;)`,
+			wantErr: true,
+		},
+		{
+			name:    "reversed port brackets",
+			rule:    `alert http $HOME_NET 80],[90 -> $EXTERNAL_NET any (msg:"reversed"; content:"foo"; sid:12345; rev:2;)`,
+			wantErr: true,
+		},
+		{
+			name:    "double negation in a network list",
+			rule:    `alert http [!!1.1.1.1,2.2.2.2] any -> $EXTERNAL_NET any (msg:"double negation"; content:"foo"; sid:12345; rev:2;)`,
+			wantErr: true,
+		},
+		{
+			name:    "double negation in a port list",
+			rule:    `alert http $HOME_NET [!!80,443] -> $EXTERNAL_NET any (msg:"double negation"; content:"foo"; sid:12345; rev:2;)`,
+			wantErr: true,
+		},
+		{
+			name:    "empty port group",
+			rule:    `alert http $HOME_NET [] -> $EXTERNAL_NET any (msg:"empty group"; content:"foo"; sid:12345; rev:2;)`,
+			wantErr: true,
+		},
+		{
+			name:    "empty entry in a port list",
+			rule:    `alert http $HOME_NET [80,,443] -> $EXTERNAL_NET any (msg:"empty entry"; content:"foo"; sid:12345; rev:2;)`,
 			wantErr: true,
 		},
 		{
@@ -4826,6 +4880,56 @@ func TestPortsValid(t *testing.T) {
 			want:  true,
 		},
 		{
+			name:  "group before a port",
+			input: []string{"[80,443],8080"},
+			want:  true,
+		},
+		{
+			name:  "group between ports",
+			input: []string{"80", "[8080,8081],443"},
+			want:  true,
+		},
+		{
+			name:  "group inside a group",
+			input: []string{"[443,[993,995]]"},
+			want:  true,
+		},
+		{
+			name:  "invalid port after a group",
+			input: []string{"[80,443],99999"},
+			want:  false,
+		},
+		{
+			name:  "reversed brackets",
+			input: []string{"80],[90"},
+			want:  false,
+		},
+		{
+			name:  "double negation in a group",
+			input: []string{"[!!80,443]"},
+			want:  false,
+		},
+		{
+			name:  "empty group",
+			input: []string{"[]"},
+			want:  false,
+		},
+		{
+			name:  "empty entry in a group",
+			input: []string{"[80,,443]"},
+			want:  false,
+		},
+		{
+			name:  "nesting at the depth limit",
+			input: []string{strings.Repeat("[80,", maxGroupDepth) + "443" + strings.Repeat("]", maxGroupDepth)},
+			want:  true,
+		},
+		{
+			name:  "nesting past the depth limit",
+			input: []string{strings.Repeat("[80,", maxGroupDepth+1) + "443" + strings.Repeat("]", maxGroupDepth+1)},
+			want:  false,
+		},
+		{
 			name:  "invalid port",
 			input: []string{"8080", "87236423"},
 			want:  false,
@@ -4864,10 +4968,116 @@ func TestValidNetworks(t *testing.T) {
 			strs: []string{"192.168.1.1/37", "$FOOBAR", "!192.168.10.1"},
 			want: false,
 		},
+		{
+			name: "group before an address",
+			strs: []string{"[10.0.0.0/8,192.168.0.0/16],!10.1.2.3"},
+			want: true,
+		},
+		{
+			name: "group between addresses",
+			strs: []string{"1.1.1.1", "[2.2.2.2,3.3.3.3],4.4.4.4"},
+			want: true,
+		},
+		{
+			name: "group inside a group",
+			strs: []string{"[2.2.2.2,[3.3.3.3,4.4.4.4]]"},
+			want: true,
+		},
+		{
+			name: "invalid address after a group",
+			strs: []string{"[1.1.1.1,2.2.2.2],192.168.10"},
+			want: false,
+		},
+		{
+			name: "sibling groups nested two deep",
+			strs: []string{"[1.1.1.1,[2.2.2.2,[3.3.3.3,4.4.4.4],[5.5.5.5,6.6.6.6]]]"},
+			want: true,
+		},
+		{
+			name: "list of groups",
+			strs: []string{"[1.1.1.1],[2.2.2.2]"},
+			want: true,
+		},
+		{
+			name: "reversed brackets",
+			strs: []string{"$HOME_NET],[GARBAGE"},
+			want: false,
+		},
+		{
+			name: "double negation in a group",
+			strs: []string{"[!!1.1.1.1,2.2.2.2]"},
+			want: false,
+		},
+		{
+			name: "empty entry in a group",
+			strs: []string{"[1.1.1.1,,2.2.2.2]"},
+			want: false,
+		},
+		{
+			name: "nesting at the depth limit",
+			strs: []string{strings.Repeat("[1.1.1.1,", maxGroupDepth) + "2.2.2.2" + strings.Repeat("]", maxGroupDepth)},
+			want: true,
+		},
+		{
+			name: "nesting past the depth limit",
+			strs: []string{strings.Repeat("[1.1.1.1,", maxGroupDepth+1) + "2.2.2.2" + strings.Repeat("]", maxGroupDepth+1)},
+			want: false,
+		},
 	} {
 		got := validNetworks(tt.strs)
 		if got != tt.want {
 			t.Fatalf("got=%v; want=%v:\n%s", got, tt.want, tt.name)
+		}
+	}
+}
+
+func TestParseNestedNetworkGroups(t *testing.T) {
+	for _, tt := range []struct {
+		name string
+		rule string
+		// want is the expected Rule.String(), defaulting to rule.
+		want string
+	}{
+		{
+			name: "group before an address",
+			rule: `alert tcp [[10.0.0.0/8,192.168.0.0/16],!10.1.2.3] any -> any any (msg:"a"; sid:1; rev:1;)`,
+		},
+		{
+			name: "group between addresses",
+			rule: `alert tcp any any -> [1.1.1.1,[2.2.2.2,3.3.3.3],4.4.4.4] any (msg:"a"; sid:1; rev:1;)`,
+		},
+		{
+			name: "group between ports",
+			rule: `alert tcp any any -> any [80,[8080,8081],443] (msg:"a"; sid:1; rev:1;)`,
+		},
+		{
+			name: "group inside a group",
+			rule: `alert tcp any any -> [1.1.1.1,[2.2.2.2,[3.3.3.3,4.4.4.4]]] any (msg:"a"; sid:1; rev:1;)`,
+		},
+		{
+			name: "sibling groups nested two deep",
+			rule: `alert tcp any any -> [1.1.1.1,[2.2.2.2,[3.3.3.3,4.4.4.4],[5.5.5.5,6.6.6.6]]] any (msg:"a"; sid:1; rev:1;)`,
+		},
+		{
+			name: "sibling port groups nested two deep",
+			rule: `alert tcp any any -> any [[[80,443],[8080,8081]],8443] (msg:"a"; sid:1; rev:1;)`,
+		},
+		{
+			name: "unbracketed list of groups",
+			rule: `alert tcp any any -> [1.1.1.1],[2.2.2.2] any (msg:"a"; sid:1; rev:1;)`,
+			want: `alert tcp any any -> [[1.1.1.1],[2.2.2.2]] any (msg:"a"; sid:1; rev:1;)`,
+		},
+	} {
+		want := tt.want
+		if want == "" {
+			want = tt.rule
+		}
+		r, err := ParseRule(tt.rule)
+		if err != nil {
+			t.Fatalf("%s: ParseRule(%q) got error: %v", tt.name, tt.rule, err)
+		}
+		if got := r.String(); got != want {
+			t.Fatalf("%s: got=%q; want=%q", tt.name, got, want)
 		}
 	}
 }

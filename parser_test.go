@@ -3994,6 +3994,41 @@ func TestParseRule(t *testing.T) {
 			wantErr: true,
 		},
 		{
+			name:    "top-level double negated network",
+			rule:    `alert http !!1.1.1.1 any -> $EXTERNAL_NET any (msg:"double negation"; content:"foo"; sid:12345; rev:2;)`,
+			wantErr: true,
+		},
+		{
+			name:    "top-level double negated network group",
+			rule:    `alert http !![1.1.1.1,2.2.2.2] any -> $EXTERNAL_NET any (msg:"double negation"; content:"foo"; sid:12345; rev:2;)`,
+			wantErr: true,
+		},
+		{
+			name:    "top-level double negated port",
+			rule:    `alert http $HOME_NET !!80 -> $EXTERNAL_NET any (msg:"double negation"; content:"foo"; sid:12345; rev:2;)`,
+			wantErr: true,
+		},
+		{
+			name:    "top-level double negated port group",
+			rule:    `alert http $HOME_NET !![80,443] -> $EXTERNAL_NET any (msg:"double negation"; content:"foo"; sid:12345; rev:2;)`,
+			wantErr: true,
+		},
+		{
+			name:    "inverted port range",
+			rule:    `alert http $HOME_NET 100:80 -> $EXTERNAL_NET any (msg:"inverted range"; content:"foo"; sid:12345; rev:2;)`,
+			wantErr: true,
+		},
+		{
+			name:    "negated port range upper bound",
+			rule:    `alert http $HOME_NET 80:!90 -> $EXTERNAL_NET any (msg:"negated bound"; content:"foo"; sid:12345; rev:2;)`,
+			wantErr: true,
+		},
+		{
+			name:    "address variable containing brackets",
+			rule:    `alert http $HOME_NET[1.1.1.1] any -> $EXTERNAL_NET any (msg:"bad var"; content:"foo"; sid:12345; rev:2;)`,
+			wantErr: true,
+		},
+		{
 			name:    "unsupported option key",
 			rule:    `alert http $HOME_NET any -> $EXTERNAL_NET any (msg:"unsupported option key"; content:"foo"; zibzab:1; foobar:"wat"; content:"baz"; sid:4321; rev:1;)`,
 			wantErr: true,
@@ -4880,6 +4915,71 @@ func TestPortsValid(t *testing.T) {
 			want:  true,
 		},
 		{
+			name:  "open lower range",
+			input: []string{":1024"},
+			want:  true,
+		},
+		{
+			name:  "equal range bounds",
+			input: []string{"80:80"},
+			want:  true,
+		},
+		{
+			name:  "negated port range",
+			input: []string{"!80:90"},
+			want:  true,
+		},
+		{
+			name:  "port variable",
+			input: []string{"$HTTP_PORTS"},
+			want:  true,
+		},
+		{
+			name:  "inverted port range",
+			input: []string{"100:80"},
+			want:  false,
+		},
+		{
+			name:  "negated range upper bound",
+			input: []string{"80:!90"},
+			want:  false,
+		},
+		{
+			name:  "multiple colons in port range",
+			input: []string{"1:2:3"},
+			want:  false,
+		},
+		{
+			name:  "bare colon port range",
+			input: []string{":"},
+			want:  false,
+		},
+		{
+			name:  "any in port range",
+			input: []string{"any:80"},
+			want:  false,
+		},
+		{
+			name:  "signed port",
+			input: []string{"+80"},
+			want:  false,
+		},
+		{
+			name:  "bare dollar variable",
+			input: []string{"$"},
+			want:  false,
+		},
+		{
+			name:  "port variable with brackets",
+			input: []string{"$HTTP_PORTS[80]"},
+			want:  false,
+		},
+		{
+			name:  "port variable in range",
+			input: []string{"$HTTP_PORTS:80"},
+			want:  false,
+		},
+		{
 			name:  "group before a port",
 			input: []string{"[80,443],8080"},
 			want:  true,
@@ -5021,6 +5121,26 @@ func TestValidNetworks(t *testing.T) {
 		{
 			name: "nesting past the depth limit",
 			strs: []string{strings.Repeat("[1.1.1.1,", maxGroupDepth+1) + "2.2.2.2" + strings.Repeat("]", maxGroupDepth+1)},
+			want: false,
+		},
+		{
+			name: "bare dollar variable",
+			strs: []string{"$"},
+			want: false,
+		},
+		{
+			name: "double dollar variable",
+			strs: []string{"$$HOME_NET"},
+			want: false,
+		},
+		{
+			name: "address variable with brackets",
+			strs: []string{"$HOME_NET[1.1.1.1]"},
+			want: false,
+		},
+		{
+			name: "address variable with bang",
+			strs: []string{"$HOME_NET!1"},
 			want: false,
 		},
 	} {

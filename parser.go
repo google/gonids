@@ -42,9 +42,6 @@ var hexSepReplacer = strings.NewReplacer(" ", "", ",", "")
 // metaSplitRE matches string in metadata.
 var metaSplitRE = regexp.MustCompile(`,\s*`)
 
-// portSplitRE splits port lists and ranges for validation.
-var portSplitRE = regexp.MustCompile(`[:,]`)
-
 var appLayerProtocols = []string{
 	"bittorrent-dht",
 	"dcerpc",
@@ -1107,7 +1104,7 @@ func (r *Rule) network(key item) error {
 	// ![1.1.1.1],[2.2.2.2] negates only the first entry, so only take it as
 	// negating the whole set when no top level comma follows the !.
 	negated := false
-	if tmp := strings.TrimPrefix(val, "!"); len(tmp) < len(val) {
+	if tmp := strings.TrimPrefix(val, "!"); len(tmp) < len(val) && !strings.HasPrefix(tmp, "!") {
 		if parts, ok := splitTopLevel(tmp); ok && len(parts) == 1 {
 			negated = true
 			val = tmp
@@ -1266,28 +1263,46 @@ func validGroupItems(items []string, depth int, validAtom func(string) bool) boo
 	return true
 }
 
-// Validate that every item is between 1 and 65535.
+// validVarName reports whether s is a syntactically valid Suricata variable
+// reference (e.g. $HOME_NET or $HTTP_PORTS).
+func validVarName(s string) bool {
+	return len(s) > 1 && s[0] == '$' && !strings.ContainsAny(s[1:], "$[]!:,")
+}
+
+// Validate that every item is between 0 and 65535.
 func portsValid(p []string) bool {
 	return validGroupItems(p, 0, validPortAtom)
 }
 
-// Validate that a single port, port range or port variable is in range. The
-// caller has already trimmed the one ! an entry may carry, so a ! left here is
-// a double negation and must not validate.
+// validPortAtom validates a single port, port range, "any", or port variable.
+// The caller has already trimmed the single leading '!' an entry may carry, so
+// any '!' left here (double negation or a negated range bound such as 80:!90)
+// fails validation.
 func validPortAtom(p string) bool {
-	for _, port := range portSplitRE.Split(p, -1) {
-		if port == "any" || port == "" || strings.HasPrefix(port, "$") {
-			continue
-		}
-		x, err := strconv.Atoi(port)
-		if err != nil {
-			return false
-		}
-		if x > 65535 || x < 0 {
-			return false
-		}
+	if p == "any" || validVarName(p) {
+		return true
 	}
-	return true
+	if loStr, hiStr, ok := strings.Cut(p, ":"); ok {
+		if loStr == "" && hiStr == "" {
+			return false
+		}
+		var lo uint64
+		var hi uint64 = 65535
+		var err error
+		if loStr != "" {
+			if lo, err = strconv.ParseUint(loStr, 10, 16); err != nil {
+				return false
+			}
+		}
+		if hiStr != "" {
+			if hi, err = strconv.ParseUint(hiStr, 10, 16); err != nil {
+				return false
+			}
+		}
+		return lo <= hi
+	}
+	_, err := strconv.ParseUint(p, 10, 16)
+	return err == nil
 }
 
 // Validate item is either a valid ip or ip range.
@@ -1312,7 +1327,7 @@ func validNetAtom(n string) bool {
 	switch {
 	case n == "any":
 		return true
-	case strings.HasPrefix(n, "$"):
+	case validVarName(n):
 		return true
 	default:
 		return validNetwork(n)

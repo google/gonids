@@ -6059,6 +6059,27 @@ func TestParseFilestore(t *testing.T) {
 	}
 }
 
+// http_raw_host is the Suricata 4 content modifier for the raw host buffer,
+// the one cOptToStickyBuffer maps to http.host.raw.
+func TestParseHTTPRawHost(t *testing.T) {
+	rule := `alert http $HOME_NET any -> $EXTERNAL_NET any (msg:"raw host"; content:"evil.com"; http_raw_host; nocase; sid:1; rev:1;)`
+	got, err := ParseRule(rule)
+	if err != nil {
+		t.Fatalf("ParseRule(%q) error = %v", rule, err)
+	}
+	cs := got.Contents()
+	if len(cs) != 1 {
+		t.Fatalf("got %d contents; want 1", len(cs))
+	}
+	want := []*ContentOption{{"http_raw_host", ""}, {"nocase", ""}}
+	if diff := pretty.Compare(cs[0].Options, want); diff != "" {
+		t.Errorf("content options diff (-got +want):\n%s", diff)
+	}
+	if gotStr := got.String(); gotStr != rule {
+		t.Errorf("got.String() = %q; want %q", gotStr, rule)
+	}
+}
+
 func TestParseAbsent(t *testing.T) {
 	for _, tt := range []struct {
 		name       string

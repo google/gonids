@@ -908,6 +908,11 @@ func TestUpgradeToSuri5String(t *testing.T) {
 			input: `alert tcp any any -> any any (msg:"d"; content:"/foo.php"; http_uri; pkt_data; byte_test:1,=,65,0; sid:4; rev:1;)`,
 			want:  `alert tcp any any -> any any (msg:"d"; http.uri; content:"/foo.php"; pkt_data; byte_test:1,=,65,0; metadata:gonids upgrade_to_suri5; sid:4; rev:1;)`,
 		},
+		{
+			name:  "raw host content modifier",
+			input: `alert http any any -> any any (msg:"e"; content:"evil.com"; http_raw_host; sid:5; rev:1;)`,
+			want:  `alert http any any -> any any (msg:"e"; http.host.raw; content:"evil.com"; metadata:gonids upgrade_to_suri5; sid:5; rev:1;)`,
+		},
 	} {
 		r, err := ParseRule(tt.input)
 		if err != nil {

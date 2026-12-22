@@ -116,11 +116,14 @@ func (s *RuleScanner) Scan() bool {
 		var combined strings.Builder
 		ruleStartLine := s.currLine
 		combined.WriteString(trimmed)
+		lines := []string{strings.TrimRight(line, "\r\n")}
+		commented := strings.HasPrefix(trimmed, "#")
 
 		for hasContinuation && !s.eof {
 			line, err := s.reader.ReadString('\n')
 			if len(line) > 0 {
 				s.currLine++
+				lines = append(lines, strings.TrimRight(line, "\r\n"))
 			}
 			if err != nil {
 				if err == io.EOF {
@@ -139,6 +142,8 @@ func (s *RuleScanner) Scan() bool {
 			continuationLine := strings.TrimSpace(cleanContLine)
 			if strings.HasPrefix(continuationLine, "#") {
 				continuationLine = strings.TrimLeft(continuationLine, "# \t")
+			} else if continuationLine != "" {
+				commented = false
 			}
 			if continuationLine != "" {
 				combined.WriteString(" ")
@@ -149,6 +154,20 @@ func (s *RuleScanner) Scan() bool {
 		raw := combined.String()
 		rule, err := ParseRule(raw)
 		if err != nil {
+			// Prose can start like a rule ("# drop tcp traffic to ..."). If every line
+			// is commented out and does not parse, it is a comment, not a broken rule.
+			if commented {
+				if s.IncludeComments {
+					s.currRule = nil
+					s.currRaw = strings.Join(lines, "\n")
+					s.startLine = ruleStartLine
+					return true
+				}
+				if s.eof {
+					return false
+				}
+				continue
+			}
 			s.err = fmt.Errorf("line %d: %w", ruleStartLine, err)
 			return false
 		}

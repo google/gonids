@@ -188,3 +188,70 @@ config dns any any -> any any (msg:"config"; sid:4; rev:1;)
 		}
 	}
 }
+
+func TestRuleScannerCommentedNonRule(t *testing.T) {
+	rule := `alert tcp any any -> any any (msg:"test"; sid:1; rev:1;)`
+	for _, tt := range []struct {
+		name     string
+		comment  string
+		wantLine int
+	}{
+		{
+			name:     "prose that starts like a rule",
+			comment:  "# drop tcp traffic to the hosts listed below",
+			wantLine: 2,
+		},
+		{
+			name:     "disabled rule that does not parse",
+			comment:  `#alert tcp any any -> any any (msg:"old"; sid:not_a_number; rev:1;)`,
+			wantLine: 2,
+		},
+		{
+			name:     "disabled multi-line rule that does not parse",
+			comment:  "#alert tcp any any -> any any \\\n#    (msg:\"old\"; \\\n#    sid:not_a_number; rev:1;)",
+			wantLine: 4,
+		},
+		{
+			name:     "prose that ends in a backslash",
+			comment:  "# drop tcp traffic to \\\n# the hosts listed below \\\n",
+			wantLine: 4,
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			input := tt.comment + "\n" + rule + "\n" + tt.comment
+			scanner := NewRuleScanner(strings.NewReader(input))
+			if !scanner.Scan() {
+				t.Fatalf("expected a rule, got EOF/err: %v", scanner.Err())
+			}
+			if scanner.Rule().SID != 1 || scanner.LineNumber() != tt.wantLine {
+				t.Errorf("got SID %d on line %d, expected SID 1 on line %d", scanner.Rule().SID, scanner.LineNumber(), tt.wantLine)
+			}
+			if scanner.Scan() {
+				t.Errorf("expected EOF, got extra rule: %#v", scanner.Rule())
+			}
+			if err := scanner.Err(); err != nil {
+				t.Errorf("unexpected scanner error: %v", err)
+			}
+
+			var got strings.Builder
+			if err := Format(strings.NewReader(input), &got); err != nil {
+				t.Fatalf("Format: %v", err)
+			}
+			if want := strings.TrimSuffix(input, "\n") + "\n"; got.String() != want {
+				t.Errorf("Format:\ngot:  %q\nwant: %q", got.String(), want)
+			}
+		})
+	}
+}
+
+func TestRuleScannerErrorPartlyCommented(t *testing.T) {
+	// Only the first line is commented out, so the active rule must not be skipped silently.
+	input := "# drop tcp traffic to these hosts \\\nalert tcp any any -> any any (msg:\"test\"; sid:1; rev:1;)\n"
+	scanner := NewRuleScanner(strings.NewReader(input))
+	if scanner.Scan() {
+		t.Fatalf("expected scan to fail, got rule: %#v", scanner.Rule())
+	}
+	if scanner.Err() == nil {
+		t.Error("expected error, got nil")
+	}
+}

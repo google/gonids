@@ -2682,3 +2682,19 @@ func TestRuleStringTransformsBeforeByteAndLenMatchers(t *testing.T) {
 		})
 	}
 }
+
+func TestRuleStringOmitsUnsetMsgAndRev(t *testing.T) {
+	for _, rule := range []string{
+		`alert tcp any any -> any any (msg:"no rev"; content:"a"; sid:1;)`,
+		`alert tcp any any -> any any (content:"no msg"; sid:1; rev:1;)`,
+		`alert tcp any any -> any any (content:"neither"; sid:1;)`,
+	} {
+		r, err := ParseRule(rule)
+		if err != nil {
+			t.Fatalf("ParseRule(%q): %v", rule, err)
+		}
+		if got := r.String(); got != rule {
+			t.Errorf("got %v; expected %v", got, rule)
+		}
+	}
+}

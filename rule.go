@@ -1845,7 +1845,11 @@ func (r Rule) String() string {
 		fmt.Fprintf(&s, "-> ")
 	}
 
-	fmt.Fprintf(&s, `%s (msg:"%s"; `, r.Destination, escapeMsg(r.Description))
+	fmt.Fprintf(&s, "%s (", r.Destination)
+	// Suricata rejects an empty msg, so leave it out if the rule has none.
+	if r.Description != "" {
+		fmt.Fprintf(&s, `msg:"%s"; `, escapeMsg(r.Description))
+	}
 
 	// Pull flow out of tags if it exists, we like flow at the beginning of rules.
 	if v, ok := r.Tags["flow"]; ok {
@@ -1932,7 +1936,12 @@ func (r Rule) String() string {
 		fmt.Fprintf(&s, "%s ", ref)
 	}
 
-	fmt.Fprintf(&s, "sid:%d; rev:%d;)", r.SID, r.Revision)
+	fmt.Fprintf(&s, "sid:%d;", r.SID)
+	// Suricata rejects rev:0, so leave it out if the rule has none.
+	if r.Revision != 0 {
+		fmt.Fprintf(&s, " rev:%d;", r.Revision)
+	}
+	fmt.Fprintf(&s, ")")
 	return s.String()
 
 }

@@ -1209,6 +1209,31 @@ func TestParseFlowint(t *testing.T) {
 			input:   "foo,baz,bar",
 			wantErr: true,
 		},
+		{
+			name:    "comparison without value",
+			input:   "foo,>",
+			wantErr: true,
+		},
+		{
+			name:    "comparison with empty value",
+			input:   "foo,>,",
+			wantErr: true,
+		},
+		{
+			name:    "isset with value",
+			input:   "foo,isset,5",
+			wantErr: true,
+		},
+		{
+			name:    "isnotset with value",
+			input:   "foo,isnotset,5",
+			wantErr: true,
+		},
+		{
+			name:    "extra part after value",
+			input:   "foo,>,5,extra",
+			wantErr: true,
+		},
 	} {
 		got, err := parseFlowint(tt.input)
 		diff := pretty.Compare(got, tt.want)

@@ -453,9 +453,16 @@ func parseFlowint(s string) (*Flowint, error) {
 		Modifier: m,
 	}
 
-	if len(parts) == 3 {
-		fi.Value = strings.TrimSpace(parts[2])
+	if m == "isset" || m == "isnotset" {
+		if len(parts) != 2 {
+			return nil, fmt.Errorf("flowint %s modifier takes no value: %s", m, s)
+		}
+		return fi, nil
 	}
+	if len(parts) != 3 || strings.TrimSpace(parts[2]) == "" {
+		return nil, fmt.Errorf("flowint %s modifier requires exactly one value: %s", m, s)
+	}
+	fi.Value = strings.TrimSpace(parts[2])
 
 	return fi, nil
 }

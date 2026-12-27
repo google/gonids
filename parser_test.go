@@ -4508,10 +4508,40 @@ func TestParseRule(t *testing.T) {
 				Revision:    1,
 				Description: "SURICATA Port 80 but not HTTP",
 				Tags: map[string]string{
-					"flow":               "to_server",
-					"app-layer-protocol": "!http",
+					"flow": "to_server",
+				},
+				AppLayerProtocols: []*AppLayerProtocol{
+					{Negate: true, Value: "http"},
 				},
 			},
+		},
+		{
+			name: "multiple app-layer-protocol",
+			rule: `alert tcp any any -> any [80,443] (msg:"foo"; app-layer-protocol:!http; app-layer-protocol:!"tls"; sid:1337; rev:1;)`,
+			want: &Rule{
+				Action:   "alert",
+				Protocol: "tcp",
+				Source: Network{
+					Nets:  []string{"any"},
+					Ports: []string{"any"},
+				},
+				Destination: Network{
+					Nets:  []string{"any"},
+					Ports: []string{"80", "443"},
+				},
+				SID:         1337,
+				Revision:    1,
+				Description: "foo",
+				AppLayerProtocols: []*AppLayerProtocol{
+					{Negate: true, Value: "http"},
+					{Negate: true, Value: "tls"},
+				},
+			},
+		},
+		{
+			name:    "app-layer-protocol without value",
+			rule:    `alert tcp any any -> any any (msg:"foo"; app-layer-protocol; sid:1337; rev:1;)`,
+			wantErr: true,
 		},
 		{
 			name: "test whitespace around options",

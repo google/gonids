@@ -992,6 +992,14 @@ func TestFlowintsString(t *testing.T) {
 			want: `flowint:foo,isnotset;`,
 		},
 		{
+			name: "notset only",
+			input: &Flowint{
+				Name:     "foo",
+				Modifier: "notset",
+			},
+			want: `flowint:foo,notset;`,
+		},
+		{
 			name: "extraneous value",
 			input: &Flowint{
 				Name:     "foo",

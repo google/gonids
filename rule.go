@@ -1751,7 +1751,7 @@ func (fb Flowbit) String() string {
 func (fi Flowint) String() string {
 	var s strings.Builder
 	fmt.Fprintf(&s, "flowint:%s", fi.Name)
-	if inSlice(fi.Modifier, []string{"isset", "isnotset"}) {
+	if inSlice(fi.Modifier, []string{"isset", "notset", "isnotset"}) {
 		fmt.Fprintf(&s, ",%s", fi.Modifier)
 	}
 	if inSlice(fi.Modifier, []string{"+", "-", "=", ">", "<", ">=", "<=", "==", "!="}) && fi.Value != "" {

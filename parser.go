@@ -445,7 +445,7 @@ func parseFlowint(s string) (*Flowint, error) {
 	}
 	// Ensure all actions are of valid type.
 	m := strings.ToLower(strings.TrimSpace(parts[1]))
-	if !inSlice(m, []string{"+", "-", "=", ">", "<", ">=", "<=", "==", "!=", "isset", "isnotset"}) {
+	if !inSlice(m, []string{"+", "-", "=", ">", "<", ">=", "<=", "==", "!=", "isset", "notset", "isnotset"}) {
 		return nil, fmt.Errorf("invalid modifier for flowint: %s", m)
 	}
 	fi := &Flowint{

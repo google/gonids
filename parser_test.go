@@ -1198,6 +1198,14 @@ func TestParseFlowint(t *testing.T) {
 				Modifier: "isnotset",
 			},
 		},
+		{
+			name:  "notset",
+			input: "foo, notset",
+			want: &Flowint{
+				Name:     "foo",
+				Modifier: "notset",
+			},
+		},
 		// Errors
 		{
 			name:    "too short",

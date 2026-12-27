@@ -58,6 +58,8 @@ type Rule struct {
 	Filestore *Filestore
 	// TLSTags is a slice of TLS related matches.
 	TLSTags []*TLSTag
+	// AppLayerProtocols is a slice of AppLayerProtocol.
+	AppLayerProtocols []*AppLayerProtocol
 	// StreamMatches holds stream_size parameters.
 	StreamMatches []*StreamCmp
 	// Threshold holds threshold parameters.
@@ -1110,6 +1112,14 @@ type TLSTag struct {
 	Value string
 }
 
+// AppLayerProtocol describes an app-layer-protocol option (app-layer-protocol:!http,final).
+type AppLayerProtocol struct {
+	// Negate is true if the match is negated (!).
+	Negate bool
+	// Value holds the protocol and any qualifiers.
+	Value string
+}
+
 // StreamCmp represents a stream comparison (stream_size:both,>,20).
 type StreamCmp struct {
 	// Direction of traffic to inspect: server, client, both, either.
@@ -1590,6 +1600,13 @@ func (t *TLSTag) String() string {
 	return s.String()
 }
 
+func (p *AppLayerProtocol) String() string {
+	if p.Negate {
+		return fmt.Sprintf("app-layer-protocol:!%s;", p.Value)
+	}
+	return fmt.Sprintf("app-layer-protocol:%s;", p.Value)
+}
+
 func (s *StreamCmp) String() string {
 	return fmt.Sprintf("stream_size:%s,%s,%d;", s.Direction, s.Operator, s.Number)
 }
@@ -1885,6 +1902,10 @@ func (r Rule) String() string {
 
 	if len(r.Metas) > 0 {
 		fmt.Fprintf(&s, "%s ", r.Metas)
+	}
+
+	for _, p := range r.AppLayerProtocols {
+		fmt.Fprintf(&s, "%s ", p)
 	}
 
 	// Sort the tag names so the output does not depend on map iteration order.

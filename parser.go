@@ -1383,7 +1383,7 @@ func (r *Rule) option(key item, l *lexer, st *parseState) error {
 	key.value = strings.ToLower(key.value)
 	switch {
 	// TODO: Many of these simple tags could be factored into nicer structures.
-	case inSlice(key.value, []string{"classtype", "flow", "tag", "priority", "app-layer-protocol", "app-layer-state",
+	case inSlice(key.value, []string{"classtype", "flow", "tag", "priority", "app-layer-state",
 		"flags", "tcp.flags", "ipopts", "ip_proto", "geoip", "fragbits", "fragoffset", "tos",
 		"window", "app-layer-event", "decode-event", "stream-event", "engine-event", "snmp.version",
 		"snmp.pdu_type", "http2.frametype", "http2.errorcode", "http2.priority", "http2.window",
@@ -1470,6 +1470,18 @@ func (r *Rule) option(key item, l *lexer, st *parseState) error {
 		}
 		t.Value = nextItem.value
 		r.TLSTags = append(r.TLSTags, t)
+	case key.value == "app-layer-protocol":
+		p := &AppLayerProtocol{}
+		nextItem := l.nextItem()
+		if nextItem.typ == itemNot {
+			p.Negate = true
+			nextItem = l.nextItem()
+		}
+		if nextItem.typ != itemOptionValue && nextItem.typ != itemOptionValueString {
+			return errors.New("no valid value for app-layer-protocol")
+		}
+		p.Value = nextItem.value
+		r.AppLayerProtocols = append(r.AppLayerProtocols, p)
 	case key.value == "stream_size":
 		nextItem := l.nextItem()
 		if nextItem.typ != itemOptionValue {

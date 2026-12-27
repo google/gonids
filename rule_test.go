@@ -1557,6 +1557,29 @@ func TestRuleString(t *testing.T) {
 			},
 			want: `alert tcp $HOME_NET any -> $EXTERNAL_NET any (msg:"multi stream_size"; stream_size:client,>,10; stream_size:server,<,100; sid:1337; rev:1;)`,
 		},
+		{
+			name: "rule with multiple AppLayerProtocols",
+			input: Rule{
+				Action:   "alert",
+				Protocol: "tcp",
+				Source: Network{
+					Nets:  []string{"$HOME_NET"},
+					Ports: []string{"any"},
+				},
+				Destination: Network{
+					Nets:  []string{"$EXTERNAL_NET"},
+					Ports: []string{"any"},
+				},
+				SID:         1337,
+				Revision:    1,
+				Description: "foo",
+				AppLayerProtocols: []*AppLayerProtocol{
+					{Negate: true, Value: "http"},
+					{Negate: true, Value: "tls"},
+				},
+			},
+			want: `alert tcp $HOME_NET any -> $EXTERNAL_NET any (msg:"foo"; app-layer-protocol:!http; app-layer-protocol:!tls; sid:1337; rev:1;)`,
+		},
 	} {
 		got := tt.input.String()
 		if got != tt.want {

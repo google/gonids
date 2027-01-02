@@ -399,7 +399,7 @@ func lexOptionKey(l *lexer) stateFn {
 
 // lexOptionValueBegin scans the beginning of a value from the rule option.
 func lexOptionValueBegin(l *lexer) stateFn {
-	switch l.next() {
+	switch r := l.next(); r {
 	case '"':
 		l.ignore()
 		return lexOptionValueString
@@ -409,6 +409,10 @@ func lexOptionValueBegin(l *lexer) stateFn {
 	case '!':
 		l.emit(itemNot, true)
 		return lexOptionValueBegin
+	case ';':
+		// An empty value ends at this semicolon. Leave it for lexOptionValue
+		// so the following option is not swallowed into this value.
+		l.backup()
 	}
 	return lexOptionValue
 }

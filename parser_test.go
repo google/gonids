@@ -6790,3 +6790,23 @@ func TestParseRecordsTransformsOnByteAndLenMatchers(t *testing.T) {
 		}
 	}
 }
+
+func TestEmptyOptionValueDoesNotHideNoalert(t *testing.T) {
+	rule := `alert tcp any any -> any any (msg:"looks benign"; classtype:; noalert; content:"malware"; sid:100; rev:1;)`
+	got, err := ParseRule(rule)
+	if err != nil {
+		t.Fatalf("ParseRule(%q) unexpected error: %v", rule, err)
+	}
+	if len(got.Statements) != 1 || got.Statements[0] != "noalert" {
+		t.Errorf("got.Statements = %v; want [noalert]", got.Statements)
+	}
+	if got.Tags["classtype"] != "" {
+		t.Errorf("got classtype %q; want empty value", got.Tags["classtype"])
+	}
+	if len(got.Contents()) != 1 || string(got.Contents()[0].Pattern) != "malware" {
+		t.Errorf("got contents = %v; want one malware content match", got.Contents())
+	}
+	if got.SID != 100 {
+		t.Errorf("got SID %d; want 100", got.SID)
+	}
+}
